@@ -3,7 +3,7 @@ import { StepWizard } from "@/components/StepWizard";
 import { MagicButton } from "@/components/ui/magic-button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Slider } from "@/components/ui/slider";
-import { ArrowRight, User, Users2, Baby } from "lucide-react";
+import { ArrowRight, ArrowLeft, User, Users2, Baby } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 
 export const Details: React.FC = () => {
@@ -36,6 +36,16 @@ export const Details: React.FC = () => {
   return (
     <StepWizard currentStep={2} totalSteps={4}>
       <div className="max-w-2xl mx-auto">
+        {/* Back Button */}
+        <div className="mb-6">
+          <button
+            onClick={() => navigate('/')}
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors font-magic"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Home
+          </button>
+        </div>
         <div className="text-center mb-12">
           <h1 className="font-fairytale text-4xl md:text-5xl font-bold text-foreground mb-4">
             Tell Us About Your Hero

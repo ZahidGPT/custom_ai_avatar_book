@@ -2,11 +2,12 @@ import React, { useState, useCallback } from "react";
 import { StepWizard } from "@/components/StepWizard";
 import { MagicButton } from "@/components/ui/magic-button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 export const Upload: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { bookType, gender, age } = location.state || {};
   
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
@@ -54,6 +55,16 @@ export const Upload: React.FC = () => {
   return (
     <StepWizard currentStep={3} totalSteps={4}>
       <div className="max-w-2xl mx-auto">
+        {/* Back Button */}
+        <div className="mb-6">
+          <button
+            onClick={() => navigate('/details', { state: { bookType } })}
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors font-magic"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Details
+          </button>
+        </div>
         <div className="text-center mb-12">
           <h1 className="font-fairytale text-4xl md:text-5xl font-bold text-foreground mb-4">
             Upload Your Hero's Photo
