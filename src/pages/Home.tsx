@@ -3,7 +3,7 @@ import { MagicButton } from "@/components/ui/magic-button";
 import { FloatingElements } from "@/components/FloatingElements";
 import { BookOpen, Users, Heart } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import heroBackground from "@/assets/hero-background.jpg";
+import heroBackground from "@/assets/career-hero-background.jpg";
 
 export const Home: React.FC = () => {
   const navigate = useNavigate();
@@ -30,12 +30,12 @@ export const Home: React.FC = () => {
         <div className="text-center max-w-4xl mx-auto mb-16">
           {/* Main Title */}
           <h1 className="font-fairytale text-5xl md:text-7xl font-bold text-foreground mb-6 sparkle">
-            Bring Imagination to Life
+            Build Your Dream Career Story
           </h1>
           
           {/* Subtitle */}
           <p className="font-magic text-xl md:text-2xl text-muted-foreground mb-12 max-w-2xl mx-auto">
-            Create a one-of-a-kind storybook starring your loved ones.
+            Create a personalized career journey book that inspires and motivates.
           </p>
 
           {/* CTA Buttons */}
