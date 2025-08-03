@@ -2,41 +2,61 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
+/* Anshariz Design System - Magical Fairytale Workshop
+All colors MUST be HSL. Inspired by soft pastels and magical themes.
 */
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* Magic Fairytale Color Palette */
+    --background: 240 100% 99%;
+    --foreground: 240 15% 15%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 240 15% 15%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 240 15% 15%;
 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
+    /* Pastel Sky Blue Primary */
+    --primary: 200 80% 70%;
+    --primary-foreground: 0 0% 100%;
+    --primary-glow: 200 90% 85%;
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    /* Soft Peach Secondary */
+    --secondary: 20 85% 85%;
+    --secondary-foreground: 240 15% 15%;
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    /* Lavender Muted */
+    --muted: 260 60% 92%;
+    --muted-foreground: 240 15% 45%;
 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    /* Sunshine Yellow Accent */
+    --accent: 50 95% 80%;
+    --accent-foreground: 240 15% 15%;
 
     --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --border: 220 30% 90%;
+    --input: 220 30% 95%;
+    --ring: 200 80% 70%;
 
-    --radius: 0.5rem;
+    --radius: 1rem;
+
+    /* Magic Gradients */
+    --gradient-magic: linear-gradient(135deg, hsl(var(--primary-glow)) 0%, hsl(var(--accent)) 50%, hsl(var(--secondary)) 100%);
+    --gradient-fairy: linear-gradient(180deg, hsl(var(--background)) 0%, hsl(var(--muted)) 100%);
+    --gradient-sparkle: radial-gradient(circle at center, hsl(var(--accent)) 0%, transparent 70%);
+
+    /* Magic Shadows */
+    --shadow-magic: 0 10px 30px -10px hsl(var(--primary) / 0.3);
+    --shadow-glow: 0 0 20px hsl(var(--primary-glow) / 0.5);
+    --shadow-sparkle: 0 0 15px hsl(var(--accent) / 0.4);
+
+    /* Animation Variables */
+    --bounce-gentle: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    --transition-magic: all 0.4s var(--bounce-gentle);
 
     --sidebar-background: 0 0% 98%;
 
@@ -101,5 +121,70 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground;
+    font-family: 'Poppins', sans-serif;
+  }
+
+  .font-fairytale {
+    font-family: 'Caveat', cursive;
+  }
+
+  .font-magic {
+    font-family: 'Quicksand', sans-serif;
+  }
+}
+
+@layer components {
+  /* Magic Button Styles */
+  .btn-magic {
+    @apply relative overflow-hidden rounded-2xl px-8 py-4 font-magic font-semibold;
+    @apply transform transition-all duration-300 hover:scale-105;
+    @apply shadow-lg hover:shadow-xl;
+    background: var(--gradient-magic);
+    box-shadow: var(--shadow-magic);
+  }
+
+  .btn-magic:hover {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .btn-sparkle {
+    @apply relative overflow-hidden;
+  }
+
+  .btn-sparkle::before {
+    content: '';
+    @apply absolute inset-0 opacity-0 transition-opacity duration-300;
+    background: var(--gradient-sparkle);
+  }
+
+  .btn-sparkle:hover::before {
+    @apply opacity-100;
+  }
+
+  /* Floating Animation */
+  .float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-10px); }
+  }
+
+  /* Magic Sparkle Animation */
+  .sparkle {
+    animation: sparkle 2s ease-in-out infinite;
+  }
+
+  @keyframes sparkle {
+    0%, 100% { opacity: 0.3; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+
+  /* Progress Bar Magic */
+  .progress-magic {
+    background: var(--gradient-magic);
+    border-radius: 50px;
+    overflow: hidden;
   }
 }

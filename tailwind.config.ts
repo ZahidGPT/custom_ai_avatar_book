@@ -18,6 +18,11 @@ export default {
 			}
 		},
 		extend: {
+			fontFamily: {
+				fairytale: ['Caveat', 'cursive'],
+				magic: ['Quicksand', 'sans-serif'],
+				body: ['Poppins', 'sans-serif'],
+			},
 			colors: {
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',
@@ -26,7 +31,8 @@ export default {
 				foreground: 'hsl(var(--foreground))',
 				primary: {
 					DEFAULT: 'hsl(var(--primary))',
-					foreground: 'hsl(var(--primary-foreground))'
+					foreground: 'hsl(var(--primary-foreground))',
+					glow: 'hsl(var(--primary-glow))'
 				},
 				secondary: {
 					DEFAULT: 'hsl(var(--secondary))',
@@ -62,6 +68,16 @@ export default {
 					border: 'hsl(var(--sidebar-border))',
 					ring: 'hsl(var(--sidebar-ring))'
 				}
+			},
+			backgroundImage: {
+				'gradient-magic': 'var(--gradient-magic)',
+				'gradient-fairy': 'var(--gradient-fairy)',
+				'gradient-sparkle': 'var(--gradient-sparkle)',
+			},
+			boxShadow: {
+				'magic': 'var(--shadow-magic)',
+				'glow': 'var(--shadow-glow)',
+				'sparkle': 'var(--shadow-sparkle)',
 			},
 			borderRadius: {
 				lg: 'var(--radius)',
