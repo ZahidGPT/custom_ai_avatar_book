@@ -16,6 +16,8 @@ export const Upload: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedAvatars, setGeneratedAvatars] = useState<any[]>([]);
+  const [isSwapping, setIsSwapping] = useState(false);
+  const [swappedAvatars, setSwappedAvatars] = useState<any[]>([]);
 
   const handleImageUpload = useCallback((file: File) => {
     if (file && file.type.startsWith('image/')) {
@@ -42,6 +44,41 @@ export const Upload: React.FC = () => {
       handleImageUpload(files[0]);
     }
   }, [handleImageUpload]);
+
+  const handleFaceSwap = async (avatars: any[]) => {
+    if (!uploadedImage || !avatars.length) {
+      toast.error("Missing uploaded image or avatars for face swapping");
+      return;
+    }
+
+    setIsSwapping(true);
+    setSwappedAvatars([]);
+
+    try {
+      const { data, error } = await supabase.functions.invoke('face-swap', {
+        body: {
+          avatars,
+          uploadedImageUrl: uploadedImage
+        }
+      });
+
+      if (error) {
+        console.error('Error face swapping:', error);
+        toast.error('Failed to create face swapped images. Please try again.');
+        return;
+      }
+
+      if (data?.swappedAvatars) {
+        setSwappedAvatars(data.swappedAvatars);
+        toast.success(`🎭 Created ${data.swappedAvatars.length} face-swapped images!`);
+      }
+    } catch (error) {
+      console.error('Error:', error);
+      toast.error('Something went wrong with face swapping. Please try again.');
+    } finally {
+      setIsSwapping(false);
+    }
+  };
 
   const handleGenerateAvatars = async () => {
     if (!uploadedImage || !gender || !age) {
@@ -70,6 +107,9 @@ export const Upload: React.FC = () => {
       if (data?.avatars) {
         setGeneratedAvatars(data.avatars);
         toast.success(`Generated ${data.avatars.length} magical avatars!`);
+        
+        // Automatically start face swapping after avatars are generated
+        handleFaceSwap(data.avatars);
       }
     } catch (error) {
       console.error('Error:', error);
@@ -227,79 +267,158 @@ export const Upload: React.FC = () => {
             </div>
           )}
 
+          {/* Face Swapping Progress */}
+          {isSwapping && (
+            <div className="text-center py-8">
+              <div className="flex flex-col items-center gap-4">
+                <Loader2 className="h-12 w-12 animate-spin text-primary" />
+                <h3 className="font-fairytale text-2xl font-bold text-foreground">
+                  🎭 Creating Face-Swapped Magic...
+                </h3>
+                <p className="font-magic text-muted-foreground">
+                  Blending your face with each career avatar
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Generated Avatars Display */}
-          {generatedAvatars.length > 0 && (
+          {(generatedAvatars.length > 0 || swappedAvatars.length > 0) && (
             <div className="space-y-6">
               <div className="text-center">
                 <h2 className="font-fairytale text-3xl font-bold text-foreground mb-2">
-                  ✨ Your Magical Career Avatars ✨
+                  {swappedAvatars.length > 0 ? '🎭 Your Face-Swapped Career Avatars' : '✨ Your Magical Career Avatars ✨'}
                 </h2>
                 <p className="font-magic text-muted-foreground">
-                  {generatedAvatars.length} unique avatars generated just for you!
+                  {swappedAvatars.length > 0 
+                    ? `Hover to see your child as each profession!` 
+                    : `${generatedAvatars.length} unique avatars generated just for you!`
+                  }
                 </p>
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {generatedAvatars.map((avatar, index) => (
-                  <Card key={avatar.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
-                    <CardContent className="p-0">
-                      {avatar.imageUrl ? (
-                        <div className="relative">
-                          <img
-                            src={avatar.imageUrl}
-                            alt={`${avatar.name} avatar`}
-                            className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
-                            loading="lazy"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                          <div className="absolute top-2 right-2">
-                            <div className="bg-primary/80 text-white rounded-full p-1">
-                              <Sparkles className="h-4 w-4 animate-pulse" />
+                {(swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
+                  // For swapped avatars, we have both avatarImage and swappedImage
+                  // For regular avatars, we only have imageUrl
+                  const isSwapped = 'swappedImage' in item;
+                  const avatarImage = isSwapped ? item.avatarImage : item.imageUrl;
+                  const swappedImage = isSwapped ? item.swappedImage : null;
+                  
+                  return (
+                    <Card key={item.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
+                      <CardContent className="p-0">
+                        {avatarImage ? (
+                          <div className="relative">
+                            {/* Avatar Image (default) */}
+                            <img
+                              src={avatarImage}
+                              alt={`${item.name} avatar`}
+                              className={`w-full h-48 object-cover transition-all duration-500 ${
+                                swappedImage ? 'group-hover:opacity-0' : 'group-hover:scale-105'
+                              }`}
+                              loading="lazy"
+                            />
+                            
+                            {/* Face-Swapped Image (on hover) */}
+                            {swappedImage && (
+                              <img
+                                src={swappedImage}
+                                alt={`Your child as ${item.name}`}
+                                className="absolute inset-0 w-full h-48 object-cover opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
+                                loading="lazy"
+                              />
+                            )}
+                            
+                            {/* Overlay with text */}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                            
+                            {/* Status indicators */}
+                            <div className="absolute top-2 right-2">
+                              {swappedImage ? (
+                                <div className="bg-green-500/90 text-white rounded-full p-1 text-xs font-medium px-2">
+                                  🎭 Ready
+                                </div>
+                              ) : (
+                                <div className="bg-primary/80 text-white rounded-full p-1">
+                                  <Sparkles className="h-4 w-4 animate-pulse" />
+                                </div>
+                              )}
+                            </div>
+                            
+                            {/* Hover text */}
+                            {swappedImage && (
+                              <div className="absolute bottom-4 left-4 right-4 text-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                                <p className="text-white font-magic font-semibold text-sm drop-shadow-lg">
+                                  See your child as a {item.name}!
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="h-48 bg-muted flex items-center justify-center">
+                            <div className="text-center">
+                              <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                              <p className="text-sm text-muted-foreground">
+                                {isSwapped ? 'Face swap failed' : 'Failed to generate'}
+                              </p>
                             </div>
                           </div>
+                        )}
+                        <div className="p-4">
+                          <h3 className="font-magic font-semibold text-lg text-foreground mb-1">
+                            {item.name}
+                          </h3>
+                          <p className="text-sm text-muted-foreground capitalize">
+                            {item.category || 'Professional'}
+                          </p>
                         </div>
-                      ) : (
-                        <div className="h-48 bg-muted flex items-center justify-center">
-                          <div className="text-center">
-                            <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                            <p className="text-sm text-muted-foreground">Failed to generate</p>
-                          </div>
-                        </div>
-                      )}
-                      <div className="p-4">
-                        <h3 className="font-magic font-semibold text-lg text-foreground mb-1">
-                          {avatar.name}
-                        </h3>
-                        <p className="text-sm text-muted-foreground capitalize">
-                          {avatar.category || 'Professional'}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
 
-              {/* Generate More Button */}
-              <div className="text-center pt-4">
-                <MagicButton
-                  variant="magic"
-                  size="lg"
-                  onClick={handleGenerateAvatars}
-                  disabled={isGenerating}
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="mr-2 h-4 w-4" />
-                      Generate More Avatars
-                    </>
-                  )}
-                </MagicButton>
-              </div>
+              {/* Generate More Button - only show if we haven't started face swapping */}
+              {generatedAvatars.length > 0 && swappedAvatars.length === 0 && !isSwapping && (
+                <div className="text-center pt-4">
+                  <MagicButton
+                    variant="magic"
+                    size="lg"
+                    onClick={handleGenerateAvatars}
+                    disabled={isGenerating}
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        Generate More Avatars
+                      </>
+                    )}
+                  </MagicButton>
+                </div>
+              )}
+              
+              {/* Face Swap Button - manual trigger if needed */}
+              {generatedAvatars.length > 0 && swappedAvatars.length === 0 && !isSwapping && (
+                <div className="text-center pt-4">
+                  <MagicButton
+                    variant="hero"
+                    size="lg"
+                    onClick={() => handleFaceSwap(generatedAvatars)}
+                    disabled={isSwapping}
+                    className="group"
+                  >
+                    <Sparkles className="mr-2 h-5 w-5 group-hover:animate-spin" />
+                    <span>🎭 Create Face-Swapped Versions</span>
+                    <Sparkles className="ml-2 h-5 w-5 group-hover:animate-spin" />
+                  </MagicButton>
+                </div>
+              )}
             </div>
           )}
         </div>
