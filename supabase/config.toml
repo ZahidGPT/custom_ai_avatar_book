@@ -1,1 +1,4 @@
 project_id = "kmusxyfbjpefyxcbtpav"
+
+[functions.generate-avatars]
+verify_jwt = false

@@ -2,8 +2,10 @@ import React, { useState, useCallback } from "react";
 import { StepWizard } from "@/components/StepWizard";
 import { MagicButton } from "@/components/ui/magic-button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft } from "lucide-react";
+import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft, Loader2 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
 
 export const Upload: React.FC = () => {
   const location = useLocation();
@@ -12,6 +14,8 @@ export const Upload: React.FC = () => {
   
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedAvatars, setGeneratedAvatars] = useState<any[]>([]);
 
   const handleImageUpload = useCallback((file: File) => {
     if (file && file.type.startsWith('image/')) {
@@ -39,10 +43,40 @@ export const Upload: React.FC = () => {
     }
   }, [handleImageUpload]);
 
-  const handleCreateBook = () => {
-    // Here you would typically send the data to your backend
-    console.log('Creating book with:', { bookType, gender, age, image: uploadedImage });
-    alert('🎉 Magic is happening! Your storybook is being created!');
+  const handleGenerateAvatars = async () => {
+    if (!uploadedImage || !gender || !age) {
+      toast.error("Please upload an image and ensure gender and age are selected");
+      return;
+    }
+
+    setIsGenerating(true);
+    setGeneratedAvatars([]);
+
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-avatars', {
+        body: {
+          age,
+          gender,
+          imageUrl: uploadedImage
+        }
+      });
+
+      if (error) {
+        console.error('Error generating avatars:', error);
+        toast.error('Failed to generate avatars. Please try again.');
+        return;
+      }
+
+      if (data?.avatars) {
+        setGeneratedAvatars(data.avatars);
+        toast.success(`Generated ${data.avatars.length} magical avatars!`);
+      }
+    } catch (error) {
+      console.error('Error:', error);
+      toast.error('Something went wrong. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const uploadTips = [
@@ -166,19 +200,106 @@ export const Upload: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* Create Book Button */}
-          {uploadedImage && (
+          {/* Generate Avatars Button */}
+          {uploadedImage && !generatedAvatars.length && (
             <div className="text-center pt-8">
               <MagicButton
                 variant="hero"
                 size="hero"
-                onClick={handleCreateBook}
-                className="group animate-pulse"
+                onClick={handleGenerateAvatars}
+                disabled={isGenerating}
+                className="group"
               >
-                <Sparkles className="mr-2 h-6 w-6 group-hover:animate-spin" />
-                <span>Create My Magical Book!</span>
-                <Sparkles className="ml-2 h-6 w-6 group-hover:animate-spin" />
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="mr-2 h-6 w-6 animate-spin" />
+                    <span>Creating Magic...</span>
+                    <Loader2 className="ml-2 h-6 w-6 animate-spin" />
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="mr-2 h-6 w-6 group-hover:animate-spin" />
+                    <span>Generate Career Avatars!</span>
+                    <Sparkles className="ml-2 h-6 w-6 group-hover:animate-spin" />
+                  </>
+                )}
               </MagicButton>
+            </div>
+          )}
+
+          {/* Generated Avatars Display */}
+          {generatedAvatars.length > 0 && (
+            <div className="space-y-6">
+              <div className="text-center">
+                <h2 className="font-fairytale text-3xl font-bold text-foreground mb-2">
+                  ✨ Your Magical Career Avatars ✨
+                </h2>
+                <p className="font-magic text-muted-foreground">
+                  {generatedAvatars.length} unique avatars generated just for you!
+                </p>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {generatedAvatars.map((avatar, index) => (
+                  <Card key={avatar.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
+                    <CardContent className="p-0">
+                      {avatar.imageUrl ? (
+                        <div className="relative">
+                          <img
+                            src={avatar.imageUrl}
+                            alt={`${avatar.name} avatar`}
+                            className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
+                            loading="lazy"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                          <div className="absolute top-2 right-2">
+                            <div className="bg-primary/80 text-white rounded-full p-1">
+                              <Sparkles className="h-4 w-4 animate-pulse" />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="h-48 bg-muted flex items-center justify-center">
+                          <div className="text-center">
+                            <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                            <p className="text-sm text-muted-foreground">Failed to generate</p>
+                          </div>
+                        </div>
+                      )}
+                      <div className="p-4">
+                        <h3 className="font-magic font-semibold text-lg text-foreground mb-1">
+                          {avatar.name}
+                        </h3>
+                        <p className="text-sm text-muted-foreground capitalize">
+                          {avatar.category || 'Professional'}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
+              {/* Generate More Button */}
+              <div className="text-center pt-4">
+                <MagicButton
+                  variant="magic"
+                  size="lg"
+                  onClick={handleGenerateAvatars}
+                  disabled={isGenerating}
+                >
+                  {isGenerating ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Generating...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="mr-2 h-4 w-4" />
+                      Generate More Avatars
+                    </>
+                  )}
+                </MagicButton>
+              </div>
             </div>
           )}
         </div>
