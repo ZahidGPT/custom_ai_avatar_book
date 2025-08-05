@@ -170,7 +170,7 @@ export const Upload: React.FC = () => {
                     <img 
                       src={uploadedImage} 
                       alt="Uploaded hero" 
-                      className="w-full h-64 object-cover rounded-lg shadow-glow"
+                      className="w-full max-h-96 object-contain rounded-lg shadow-glow"
                     />
                     <div className="absolute top-4 right-4">
                       <div className="bg-primary text-white rounded-full p-2 shadow-sparkle">
@@ -291,7 +291,7 @@ export const Upload: React.FC = () => {
                 </h2>
                 <p className="font-magic text-muted-foreground">
                   {swappedAvatars.length > 0 
-                    ? `Hover to see the original AI avatars!` 
+                    ? `${swappedAvatars.length} face-swapped images ready for download!` 
                     : `${generatedAvatars.length} unique avatars generated just for you!`
                   }
                 </p>
@@ -314,22 +314,9 @@ export const Upload: React.FC = () => {
                             <img
                               src={swappedImage || avatarImage}
                               alt={swappedImage ? `Your child as ${item.name}` : `${item.name} avatar`}
-                              className="w-full h-full object-cover transition-all duration-500 group-hover:scale-105"
+                              className="w-full h-full object-cover"
                               loading="lazy"
                             />
-                            
-                            {/* Original Avatar Image (on hover) - only show if we have both images */}
-                            {swappedImage && avatarImage && (
-                              <img
-                                src={avatarImage}
-                                alt={`${item.name} avatar`}
-                                className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
-                                loading="lazy"
-                              />
-                            )}
-                            
-                            {/* Overlay with text */}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                             
                             {/* Status indicators */}
                             <div className="absolute top-2 right-2">
@@ -343,15 +330,6 @@ export const Upload: React.FC = () => {
                                 </div>
                               )}
                             </div>
-                            
-                            {/* Hover text */}
-                            {swappedImage && (
-                              <div className="absolute bottom-4 left-4 right-4 text-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                <p className="text-white font-magic font-semibold text-sm drop-shadow-lg">
-                                  Original AI avatar
-                                </p>
-                              </div>
-                            )}
                           </div>
                         ) : (
                           <div className="aspect-[3/4] bg-muted flex items-center justify-center">
@@ -397,6 +375,34 @@ export const Upload: React.FC = () => {
                         Generate More Avatars
                       </>
                     )}
+                  </MagicButton>
+                </div>
+              )}
+
+              {/* Download All Button */}
+              {swappedAvatars.length > 0 && (
+                <div className="text-center pt-6">
+                  <MagicButton
+                    variant="hero"
+                    size="lg"
+                    onClick={() => {
+                      swappedAvatars.forEach((item, index) => {
+                        if (item.swappedImage) {
+                          const link = document.createElement('a');
+                          link.href = item.swappedImage;
+                          link.download = `face-swapped-${item.name || index + 1}.jpg`;
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                        }
+                      });
+                      toast.success(`Downloaded ${swappedAvatars.length} face-swapped images!`);
+                    }}
+                    className="group"
+                  >
+                    <UploadIcon className="mr-2 h-5 w-5 group-hover:animate-bounce" />
+                    <span>Download All ({swappedAvatars.length})</span>
+                    <UploadIcon className="ml-2 h-5 w-5 group-hover:animate-bounce" />
                   </MagicButton>
                 </div>
               )}
