@@ -18,6 +18,8 @@ export const Upload: React.FC = () => {
   const [generatedAvatars, setGeneratedAvatars] = useState<any[]>([]);
   const [isSwapping, setIsSwapping] = useState(false);
   const [swappedAvatars, setSwappedAvatars] = useState<any[]>([]);
+  const [isGeneratingSketches, setIsGeneratingSketches] = useState(false);
+  const [sketchAvatars, setSketchAvatars] = useState<any[]>([]);
 
   const handleImageUpload = useCallback((file: File) => {
     if (file && file.type.startsWith('image/')) {
@@ -71,6 +73,9 @@ export const Upload: React.FC = () => {
       if (data?.swappedAvatars) {
         setSwappedAvatars(data.swappedAvatars);
         toast.success(`🎭 Created ${data.swappedAvatars.length} face-swapped images!`);
+        
+        // Automatically start sketch generation after face swapping
+        handleGenerateSketches(data.swappedAvatars);
       }
     } catch (error) {
       console.error('Error:', error);
@@ -116,6 +121,41 @@ export const Upload: React.FC = () => {
       toast.error('Something went wrong. Please try again.');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateSketches = async (swappedImages: any[]) => {
+    if (!swappedImages.length) {
+      toast.error("No face-swapped images available for sketch generation");
+      return;
+    }
+
+    setIsGeneratingSketches(true);
+    setSketchAvatars([]);
+
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-sketches', {
+        body: {
+          swappedAvatars: swappedImages
+        }
+      });
+
+      if (error) {
+        console.error('Error generating sketches:', error);
+        toast.error('Failed to generate coloring page sketches. Please try again.');
+        return;
+      }
+
+      if (data?.sketches) {
+        setSketchAvatars(data.sketches);
+        const successfulSketches = data.sketches.filter((item: any) => item.sketchImage);
+        toast.success(`🎨 Created ${successfulSketches.length} coloring page sketches!`);
+      }
+    } catch (error) {
+      console.error('Error:', error);
+      toast.error('Something went wrong with sketch generation. Please try again.');
+    } finally {
+      setIsGeneratingSketches(false);
     }
   };
 
@@ -282,73 +322,170 @@ export const Upload: React.FC = () => {
             </div>
           )}
 
+          {/* Sketch Generation Progress */}
+          {isGeneratingSketches && (
+            <div className="text-center py-8">
+              <div className="flex flex-col items-center gap-4">
+                <Loader2 className="h-12 w-12 animate-spin text-primary" />
+                <h3 className="font-fairytale text-2xl font-bold text-foreground">
+                  🎨 Creating Coloring Page Sketches...
+                </h3>
+                <p className="font-magic text-muted-foreground">
+                  Converting face-swapped images to pencil sketches
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Generated Avatars Display */}
-          {(generatedAvatars.length > 0 || swappedAvatars.length > 0) && (
+          {(generatedAvatars.length > 0 || swappedAvatars.length > 0 || sketchAvatars.length > 0) && (
             <div className="space-y-6">
               <div className="text-center">
                 <h2 className="font-fairytale text-3xl font-bold text-foreground mb-2">
-                  {swappedAvatars.length > 0 ? '🎭 Your Face-Swapped Career Avatars' : '✨ Your Magical Career Avatars ✨'}
+                  {sketchAvatars.length > 0 ? '🎨 Your Coloring Page Collection' : 
+                   swappedAvatars.length > 0 ? '🎭 Your Face-Swapped Career Avatars' : 
+                   '✨ Your Magical Career Avatars ✨'}
                 </h2>
                 <p className="font-magic text-muted-foreground">
-                  {swappedAvatars.length > 0 
-                    ? `${swappedAvatars.length} face-swapped images ready for download!` 
-                    : `${generatedAvatars.length} unique avatars generated just for you!`
+                  {sketchAvatars.length > 0 
+                    ? `${sketchAvatars.filter(item => item.sketchImage).length} coloring page sketches ready!` 
+                    : swappedAvatars.length > 0 
+                      ? `${swappedAvatars.length} face-swapped images ready!` 
+                      : `${generatedAvatars.length} unique avatars generated just for you!`
                   }
                 </p>
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {(swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
-                  // For swapped avatars, we have both avatarImage and swappedImage
-                  // For regular avatars, we only have imageUrl
+                {(sketchAvatars.length > 0 ? sketchAvatars : 
+                  swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
+                  const hasSketch = 'sketchImage' in item;
                   const isSwapped = 'swappedImage' in item;
                   const avatarImage = isSwapped ? item.avatarImage : item.imageUrl;
                   const swappedImage = isSwapped ? item.swappedImage : null;
+                  const sketchImage = hasSketch ? item.sketchImage : null;
                   
                   return (
                     <Card key={item.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
                       <CardContent className="p-0">
-                        {(swappedImage || avatarImage) ? (
-                          <div className="relative aspect-[3/4] overflow-hidden">
-                            {/* Face-Swapped Image (default) or Avatar Image if no swap */}
-                            <img
-                              src={swappedImage || avatarImage}
-                              alt={swappedImage ? `Your child as ${item.name}` : `${item.name} avatar`}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
+                        {/* Three-column layout for sketches */}
+                        {hasSketch ? (
+                          <div className="grid grid-cols-3 gap-1">
+                            {/* Profession label spanning all columns */}
+                            <div className="col-span-3 p-3 bg-muted/50 text-center">
+                              <h3 className="font-magic font-semibold text-sm text-foreground">
+                                {item.name}
+                              </h3>
+                              <p className="text-xs text-muted-foreground capitalize">
+                                {item.category || 'Professional'}
+                              </p>
+                            </div>
                             
-                            {/* Status indicators */}
-                            <div className="absolute top-2 right-2">
-                              {swappedImage ? (
-                                <div className="bg-green-500/90 text-white rounded-full p-1 text-xs font-medium px-2">
-                                  🎭 Ready
+                            {/* Avatar Image */}
+                            <div className="relative aspect-square overflow-hidden">
+                              <img
+                                src={avatarImage}
+                                alt={`${item.name} avatar`}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                              <div className="absolute bottom-1 left-1">
+                                <div className="bg-blue-500/80 text-white rounded text-xs px-1 py-0.5">
+                                  Original
                                 </div>
+                              </div>
+                            </div>
+                            
+                            {/* Face-Swapped Image */}
+                            <div className="relative aspect-square overflow-hidden">
+                              {swappedImage ? (
+                                <>
+                                  <img
+                                    src={swappedImage}
+                                    alt={`Your child as ${item.name}`}
+                                    className="w-full h-full object-cover"
+                                    loading="lazy"
+                                  />
+                                  <div className="absolute bottom-1 left-1">
+                                    <div className="bg-green-500/80 text-white rounded text-xs px-1 py-0.5">
+                                      🎭 Swapped
+                                    </div>
+                                  </div>
+                                </>
                               ) : (
-                                <div className="bg-primary/80 text-white rounded-full p-1">
-                                  <Sparkles className="h-4 w-4 animate-pulse" />
+                                <div className="w-full h-full bg-muted flex items-center justify-center">
+                                  <X className="h-4 w-4 text-muted-foreground" />
+                                </div>
+                              )}
+                            </div>
+                            
+                            {/* Sketch Image */}
+                            <div className="relative aspect-square overflow-hidden">
+                              {sketchImage ? (
+                                <>
+                                  <img
+                                    src={sketchImage}
+                                    alt={`${item.name} coloring page`}
+                                    className="w-full h-full object-cover"
+                                    loading="lazy"
+                                  />
+                                  <div className="absolute bottom-1 left-1">
+                                    <div className="bg-purple-500/80 text-white rounded text-xs px-1 py-0.5">
+                                      🎨 Sketch
+                                    </div>
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="w-full h-full bg-muted flex items-center justify-center">
+                                  <X className="h-4 w-4 text-muted-foreground" />
                                 </div>
                               )}
                             </div>
                           </div>
                         ) : (
-                          <div className="aspect-[3/4] bg-muted flex items-center justify-center">
-                            <div className="text-center">
-                              <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                              <p className="text-sm text-muted-foreground">
-                                {isSwapped ? 'Face swap failed' : 'Failed to generate'}
+                          /* Single image layout for non-sketch items */
+                          <>
+                            {(swappedImage || avatarImage) ? (
+                              <div className="relative aspect-[3/4] overflow-hidden">
+                                <img
+                                  src={swappedImage || avatarImage}
+                                  alt={swappedImage ? `Your child as ${item.name}` : `${item.name} avatar`}
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                />
+                                
+                                <div className="absolute top-2 right-2">
+                                  {swappedImage ? (
+                                    <div className="bg-green-500/90 text-white rounded-full p-1 text-xs font-medium px-2">
+                                      🎭 Ready
+                                    </div>
+                                  ) : (
+                                    <div className="bg-primary/80 text-white rounded-full p-1">
+                                      <Sparkles className="h-4 w-4 animate-pulse" />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="aspect-[3/4] bg-muted flex items-center justify-center">
+                                <div className="text-center">
+                                  <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                                  <p className="text-sm text-muted-foreground">
+                                    {isSwapped ? 'Face swap failed' : 'Failed to generate'}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                            <div className="p-4">
+                              <h3 className="font-magic font-semibold text-lg text-foreground mb-1">
+                                {item.name}
+                              </h3>
+                              <p className="text-sm text-muted-foreground capitalize">
+                                {item.category || 'Professional'}
                               </p>
                             </div>
-                          </div>
+                          </>
                         )}
-                        <div className="p-4">
-                          <h3 className="font-magic font-semibold text-lg text-foreground mb-1">
-                            {item.name}
-                          </h3>
-                          <p className="text-sm text-muted-foreground capitalize">
-                            {item.category || 'Professional'}
-                          </p>
-                        </div>
                       </CardContent>
                     </Card>
                   );
@@ -379,8 +516,47 @@ export const Upload: React.FC = () => {
                 </div>
               )}
 
-              {/* Download All Button */}
-              {swappedAvatars.length > 0 && (
+              {/* Download Sketches Button */}
+              {sketchAvatars.length > 0 && (
+                <div className="text-center pt-6">
+                  <MagicButton
+                    variant="hero"
+                    size="lg"
+                    onClick={async () => {
+                      try {
+                        const sketches = sketchAvatars.filter(item => item.sketchImage);
+                        for (const [index, item] of sketches.entries()) {
+                          const response = await fetch(item.sketchImage);
+                          const blob = await response.blob();
+                          const url = window.URL.createObjectURL(blob);
+                          
+                          const link = document.createElement('a');
+                          link.href = url;
+                          link.download = `coloring-page-${item.name || index + 1}.jpg`;
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                          
+                          // Clean up the blob URL
+                          window.URL.revokeObjectURL(url);
+                        }
+                        toast.success(`Downloaded ${sketches.length} coloring page sketches!`);
+                      } catch (error) {
+                        console.error('Download failed:', error);
+                        toast.error('Download failed. Please try again.');
+                      }
+                    }}
+                    className="group"
+                  >
+                    <UploadIcon className="mr-2 h-5 w-5 group-hover:animate-bounce" />
+                    <span>Download All Sketches ({sketchAvatars.filter(item => item.sketchImage).length})</span>
+                    <UploadIcon className="ml-2 h-5 w-5 group-hover:animate-bounce" />
+                  </MagicButton>
+                </div>
+              )}
+
+              {/* Download All Face-Swapped Button - only show if no sketches yet */}
+              {swappedAvatars.length > 0 && sketchAvatars.length === 0 && (
                 <div className="text-center pt-6">
                   <MagicButton
                     variant="hero"
@@ -413,7 +589,7 @@ export const Upload: React.FC = () => {
                     className="group"
                   >
                     <UploadIcon className="mr-2 h-5 w-5 group-hover:animate-bounce" />
-                    <span>Download All ({swappedAvatars.length})</span>
+                    <span>Download Face-Swapped ({swappedAvatars.length})</span>
                     <UploadIcon className="ml-2 h-5 w-5 group-hover:animate-bounce" />
                   </MagicButton>
                 </div>
