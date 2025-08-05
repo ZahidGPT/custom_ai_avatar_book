@@ -385,18 +385,30 @@ export const Upload: React.FC = () => {
                   <MagicButton
                     variant="hero"
                     size="lg"
-                    onClick={() => {
-                      swappedAvatars.forEach((item, index) => {
-                        if (item.swappedImage) {
-                          const link = document.createElement('a');
-                          link.href = item.swappedImage;
-                          link.download = `face-swapped-${item.name || index + 1}.jpg`;
-                          document.body.appendChild(link);
-                          link.click();
-                          document.body.removeChild(link);
+                    onClick={async () => {
+                      try {
+                        for (const [index, item] of swappedAvatars.entries()) {
+                          if (item.swappedImage) {
+                            const response = await fetch(item.swappedImage);
+                            const blob = await response.blob();
+                            const url = window.URL.createObjectURL(blob);
+                            
+                            const link = document.createElement('a');
+                            link.href = url;
+                            link.download = `face-swapped-${item.name || index + 1}.jpg`;
+                            document.body.appendChild(link);
+                            link.click();
+                            document.body.removeChild(link);
+                            
+                            // Clean up the blob URL
+                            window.URL.revokeObjectURL(url);
+                          }
                         }
-                      });
-                      toast.success(`Downloaded ${swappedAvatars.length} face-swapped images!`);
+                        toast.success(`Downloaded ${swappedAvatars.length} face-swapped images!`);
+                      } catch (error) {
+                        console.error('Download failed:', error);
+                        toast.error('Download failed. Please try again.');
+                      }
                     }}
                     className="group"
                   >
