@@ -40,8 +40,8 @@ serve(async (req) => {
           "codeplugtech/face-swap:278a81e7ebb22db98bcba54de985d22cc1abeead2754eb1f2af717247be69b34",
           {
             input: {
-              swap_image: avatar.imageUrl,     // avatar AI image (base)
-              input_image: uploadedImageUrl    // original child photo (face to swap in)
+              swap_image: uploadedImageUrl,    // original child photo (face to swap in)
+              input_image: avatar.imageUrl     // avatar AI image (base)
             }
           }
         )
