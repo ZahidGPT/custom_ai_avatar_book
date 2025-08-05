@@ -291,13 +291,13 @@ export const Upload: React.FC = () => {
                 </h2>
                 <p className="font-magic text-muted-foreground">
                   {swappedAvatars.length > 0 
-                    ? `Hover to see your child as each profession!` 
+                    ? `Hover to see the original AI avatars!` 
                     : `${generatedAvatars.length} unique avatars generated just for you!`
                   }
                 </p>
               </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 {(swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
                   // For swapped avatars, we have both avatarImage and swappedImage
                   // For regular avatars, we only have imageUrl
@@ -308,24 +308,22 @@ export const Upload: React.FC = () => {
                   return (
                     <Card key={item.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
                       <CardContent className="p-0">
-                        {avatarImage ? (
-                          <div className="relative">
-                            {/* Avatar Image (default) */}
+                        {(swappedImage || avatarImage) ? (
+                          <div className="relative aspect-[3/4] overflow-hidden">
+                            {/* Face-Swapped Image (default) or Avatar Image if no swap */}
                             <img
-                              src={avatarImage}
-                              alt={`${item.name} avatar`}
-                              className={`w-full h-48 object-cover transition-all duration-500 ${
-                                swappedImage ? 'group-hover:opacity-0' : 'group-hover:scale-105'
-                              }`}
+                              src={swappedImage || avatarImage}
+                              alt={swappedImage ? `Your child as ${item.name}` : `${item.name} avatar`}
+                              className="w-full h-full object-cover transition-all duration-500 group-hover:scale-105"
                               loading="lazy"
                             />
                             
-                            {/* Face-Swapped Image (on hover) */}
-                            {swappedImage && (
+                            {/* Original Avatar Image (on hover) - only show if we have both images */}
+                            {swappedImage && avatarImage && (
                               <img
-                                src={swappedImage}
-                                alt={`Your child as ${item.name}`}
-                                className="absolute inset-0 w-full h-48 object-cover opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
+                                src={avatarImage}
+                                alt={`${item.name} avatar`}
+                                className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
                                 loading="lazy"
                               />
                             )}
@@ -350,13 +348,13 @@ export const Upload: React.FC = () => {
                             {swappedImage && (
                               <div className="absolute bottom-4 left-4 right-4 text-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                                 <p className="text-white font-magic font-semibold text-sm drop-shadow-lg">
-                                  See your child as a {item.name}!
+                                  Original AI avatar
                                 </p>
                               </div>
                             )}
                           </div>
                         ) : (
-                          <div className="h-48 bg-muted flex items-center justify-center">
+                          <div className="aspect-[3/4] bg-muted flex items-center justify-center">
                             <div className="text-center">
                               <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                               <p className="text-sm text-muted-foreground">
