@@ -6,6 +6,7 @@ import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft, Loade
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import JSZip from 'jszip';
 
 export const Upload: React.FC = () => {
   const location = useLocation();
@@ -156,6 +157,66 @@ export const Upload: React.FC = () => {
       toast.error('Something went wrong with sketch generation. Please try again.');
     } finally {
       setIsGeneratingSketches(false);
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    try {
+      const zip = new JSZip();
+      const allImages: { url: string; name: string }[] = [];
+
+      // Add swapped images
+      swappedAvatars.forEach((item, index) => {
+        if (item.swappedImage) {
+          allImages.push({
+            url: item.swappedImage,
+            name: `swapped-${item.name || index + 1}.jpg`
+          });
+        }
+      });
+
+      // Add sketch images  
+      sketchAvatars.forEach((item, index) => {
+        if (item.sketchImage) {
+          allImages.push({
+            url: item.sketchImage,
+            name: `sketch-${item.name || index + 1}.jpg`
+          });
+        }
+      });
+
+      if (allImages.length === 0) {
+        toast.error('No images available to download');
+        return;
+      }
+
+      // Fetch all images and add to zip
+      for (const image of allImages) {
+        try {
+          const response = await fetch(image.url);
+          const blob = await response.blob();
+          zip.file(image.name, blob);
+        } catch (error) {
+          console.error(`Failed to fetch ${image.name}:`, error);
+        }
+      }
+
+      // Generate and download zip
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = window.URL.createObjectURL(zipBlob);
+      
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'career-avatars-collection.zip';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      window.URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${allImages.length} images in a zip file!`);
+    } catch (error) {
+      console.error('Download failed:', error);
+      toast.error('Download failed. Please try again.');
     }
   };
 
@@ -368,32 +429,17 @@ export const Upload: React.FC = () => {
                   return (
                     <Card key={item.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
                       <CardContent className="p-0">
-                        {/* Three-column layout for sketches */}
+                        {/* Two-column layout for sketches - removing original avatar */}
                         {hasSketch ? (
-                          <div className="grid grid-cols-3 gap-1">
+                          <div className="grid grid-cols-2 gap-1">
                             {/* Profession label spanning all columns */}
-                            <div className="col-span-3 p-3 bg-muted/50 text-center">
+                            <div className="col-span-2 p-3 bg-muted/50 text-center">
                               <h3 className="font-magic font-semibold text-sm text-foreground">
                                 {item.name}
                               </h3>
                               <p className="text-xs text-muted-foreground capitalize">
                                 {item.category || 'Professional'}
                               </p>
-                            </div>
-                            
-                            {/* Avatar Image */}
-                            <div className="relative aspect-square overflow-hidden">
-                              <img
-                                src={avatarImage}
-                                alt={`${item.name} avatar`}
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                              />
-                              <div className="absolute bottom-1 left-1">
-                                <div className="bg-blue-500/80 text-white rounded text-xs px-1 py-0.5">
-                                  Original
-                                </div>
-                              </div>
                             </div>
                             
                             {/* Face-Swapped Image */}
@@ -516,80 +562,19 @@ export const Upload: React.FC = () => {
                 </div>
               )}
 
-              {/* Download Sketches Button */}
-              {sketchAvatars.length > 0 && (
+              {/* Download All Button - Combined download for both swapped and sketch images */}
+              {(swappedAvatars.length > 0 || sketchAvatars.length > 0) && (
                 <div className="text-center pt-6">
                   <MagicButton
                     variant="hero"
                     size="lg"
-                    onClick={async () => {
-                      try {
-                        const sketches = sketchAvatars.filter(item => item.sketchImage);
-                        for (const [index, item] of sketches.entries()) {
-                          const response = await fetch(item.sketchImage);
-                          const blob = await response.blob();
-                          const url = window.URL.createObjectURL(blob);
-                          
-                          const link = document.createElement('a');
-                          link.href = url;
-                          link.download = `coloring-page-${item.name || index + 1}.jpg`;
-                          document.body.appendChild(link);
-                          link.click();
-                          document.body.removeChild(link);
-                          
-                          // Clean up the blob URL
-                          window.URL.revokeObjectURL(url);
-                        }
-                        toast.success(`Downloaded ${sketches.length} coloring page sketches!`);
-                      } catch (error) {
-                        console.error('Download failed:', error);
-                        toast.error('Download failed. Please try again.');
-                      }
-                    }}
+                    onClick={handleDownloadAll}
                     className="group"
                   >
                     <UploadIcon className="mr-2 h-5 w-5 group-hover:animate-bounce" />
-                    <span>Download All Sketches ({sketchAvatars.filter(item => item.sketchImage).length})</span>
-                    <UploadIcon className="ml-2 h-5 w-5 group-hover:animate-bounce" />
-                  </MagicButton>
-                </div>
-              )}
-
-              {/* Download All Face-Swapped Button - only show if no sketches yet */}
-              {swappedAvatars.length > 0 && sketchAvatars.length === 0 && (
-                <div className="text-center pt-6">
-                  <MagicButton
-                    variant="hero"
-                    size="lg"
-                    onClick={async () => {
-                      try {
-                        for (const [index, item] of swappedAvatars.entries()) {
-                          if (item.swappedImage) {
-                            const response = await fetch(item.swappedImage);
-                            const blob = await response.blob();
-                            const url = window.URL.createObjectURL(blob);
-                            
-                            const link = document.createElement('a');
-                            link.href = url;
-                            link.download = `face-swapped-${item.name || index + 1}.jpg`;
-                            document.body.appendChild(link);
-                            link.click();
-                            document.body.removeChild(link);
-                            
-                            // Clean up the blob URL
-                            window.URL.revokeObjectURL(url);
-                          }
-                        }
-                        toast.success(`Downloaded ${swappedAvatars.length} face-swapped images!`);
-                      } catch (error) {
-                        console.error('Download failed:', error);
-                        toast.error('Download failed. Please try again.');
-                      }
-                    }}
-                    className="group"
-                  >
-                    <UploadIcon className="mr-2 h-5 w-5 group-hover:animate-bounce" />
-                    <span>Download Face-Swapped ({swappedAvatars.length})</span>
+                    <span>Download All 
+                      ({(swappedAvatars.length + sketchAvatars.filter(item => item.sketchImage).length)} images)
+                    </span>
                     <UploadIcon className="ml-2 h-5 w-5 group-hover:animate-bounce" />
                   </MagicButton>
                 </div>
