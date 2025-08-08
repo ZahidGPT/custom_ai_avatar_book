@@ -13,9 +13,9 @@ serve(async (req) => {
   }
 
   try {
-    const REPLICATE_API_KEY = Deno.env.get('REPLICATE_API_KEY')
+    const REPLICATE_API_KEY = Deno.env.get('REPLICATE_API_TOKEN')
     if (!REPLICATE_API_KEY) {
-      throw new Error('REPLICATE_API_KEY is not set')
+      throw new Error('REPLICATE_API_TOKEN is not set')
     }
 
     const replicate = new Replicate({
