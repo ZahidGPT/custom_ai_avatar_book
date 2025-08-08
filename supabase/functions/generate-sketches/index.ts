@@ -1,3 +1,4 @@
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import Replicate from "https://esm.sh/replicate@0.25.2"
 
@@ -13,9 +14,9 @@ serve(async (req) => {
   }
 
   try {
-    const REPLICATE_API_KEY = Deno.env.get('REPLICATE_API_TOKEN')
+    const REPLICATE_API_KEY = Deno.env.get('REPLICATE_API_KEY')
     if (!REPLICATE_API_KEY) {
-      throw new Error('REPLICATE_API_TOKEN is not set')
+      throw new Error('REPLICATE_API_KEY is not set')
     }
 
     const replicate = new Replicate({
