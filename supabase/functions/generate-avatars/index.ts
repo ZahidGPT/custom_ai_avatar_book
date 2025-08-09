@@ -60,13 +60,16 @@ serve(async (req) => {
 
     console.log(`Found ${prompts.length} prompt templates`)
 
-    // Generate avatars for each prompt
-    const avatarPromises = prompts.map(async (promptItem) => {
+    // Helpers
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms))
+
+    async function generateAvatarWithRetry(promptItem: any, attempt = 1): Promise<any> {
+      const maxAttempts = 4
       try {
         // Inject age into the prompt template
         const dynamicPrompt = promptItem.prompt_text.replace('{age}', age.toString())
         
-        console.log(`Generating avatar for ${promptItem.name} with prompt: ${dynamicPrompt}`)
+        console.log(`Generating avatar for ${promptItem.name} (attempt ${attempt}/${maxAttempts}) with prompt: ${dynamicPrompt}`)
 
         // Call Replicate API
         const output = await replicate.run(
@@ -90,21 +93,41 @@ serve(async (req) => {
           imageUrl: Array.isArray(output) ? output[0] : output,
           category: promptItem.category || 'professional'
         }
-      } catch (error) {
+      } catch (error: any) {
+        const status = error?.response?.status
+        const retryAfterHeader = error?.response?.headers?.get?.('retry-after')
+        const retryAfter = retryAfterHeader ? (parseInt(retryAfterHeader) || 0) : 0
+
+        if (status === 429 && attempt < maxAttempts) {
+          const backoff = Math.max(retryAfter, 3) // seconds
+          console.log(`🔄 Rate limited for ${promptItem.name}. Waiting ${backoff}s before retry ${attempt + 1}`)
+          await sleep(backoff * 1000)
+          return generateAvatarWithRetry(promptItem, attempt + 1)
+        }
+
         console.error(`Error generating avatar for ${promptItem.name}:`, error)
         return {
           id: promptItem.id,
           name: promptItem.name,
           prompt: promptItem.prompt_text,
           imageUrl: null,
-          error: error.message,
+          error: error?.message || 'Unknown error',
           category: promptItem.category || 'professional'
         }
       }
-    })
+    }
 
-    // Wait for all avatar generations to complete
-    const avatarResults = await Promise.all(avatarPromises)
+    // Process prompts sequentially to avoid hitting rate limits
+    const avatarResults: any[] = []
+    for (const [index, promptItem] of prompts.entries()) {
+      const result = await generateAvatarWithRetry(promptItem)
+      avatarResults.push(result)
+
+      // Gentle pacing between requests if there are more to go
+      if (index < prompts.length - 1) {
+        await sleep(1500)
+      }
+    }
     
     console.log(`Generated ${avatarResults.length} avatars`)
 
