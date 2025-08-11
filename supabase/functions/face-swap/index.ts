@@ -30,13 +30,10 @@ serve(async (req) => {
       auth: Deno.env.get('REPLICATE_API_KEY'),
     })
 
-    // Helpers
-    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms))
-
-    async function faceSwapWithRetry(avatar: any, attempt = 1): Promise<any> {
-      const maxAttempts = 4
+    // Face swap each avatar
+    const swapPromises = avatars.map(async (avatar) => {
       try {
-        console.log(`Face swapping ${avatar.name} (attempt ${attempt}/${maxAttempts})`)
+        console.log(`Face swapping ${avatar.name} with original photo`)
 
         // Call Replicate face swap API
         const output = await replicate.run(
@@ -56,18 +53,7 @@ serve(async (req) => {
           avatarImage: avatar.imageUrl,
           swappedImage: Array.isArray(output) ? output[0] : output
         }
-      } catch (error: any) {
-        const status = error?.response?.status
-        const retryAfterHeader = error?.response?.headers?.get?.('retry-after')
-        const retryAfter = retryAfterHeader ? (parseInt(retryAfterHeader) || 0) : 0
-
-        if (status === 429 && attempt < maxAttempts) {
-          const backoff = Math.max(retryAfter, 3) // seconds
-          console.log(`🔄 Rate limited for ${avatar.name}. Waiting ${backoff}s before retry ${attempt + 1}`)
-          await sleep(backoff * 1000)
-          return faceSwapWithRetry(avatar, attempt + 1)
-        }
-
+      } catch (error) {
         console.error(`Error face swapping ${avatar.name}:`, error)
         return {
           id: avatar.id,
@@ -75,35 +61,13 @@ serve(async (req) => {
           category: avatar.category,
           avatarImage: avatar.imageUrl,
           swappedImage: null,
-          error: error?.message || 'Unknown error'
+          error: error.message
         }
       }
-    }
+    })
 
-    // Process avatars sequentially to respect rate limits
-    const swappedResults: any[] = []
-    for (const [index, avatar] of avatars.entries()) {
-      if (!avatar?.imageUrl) {
-        console.warn(`Skipping ${avatar?.name || 'avatar'} - missing imageUrl`)
-        swappedResults.push({
-          id: avatar?.id,
-          name: avatar?.name,
-          category: avatar?.category,
-          avatarImage: avatar?.imageUrl ?? null,
-          swappedImage: null,
-          error: 'Missing avatar imageUrl',
-        })
-        continue
-      }
-
-      const result = await faceSwapWithRetry(avatar)
-      swappedResults.push(result)
-
-      // Gentle pacing between requests if there are more to go
-      if (index < avatars.length - 1) {
-        await sleep(1500)
-      }
-    }
+    // Wait for all face swaps to complete
+    const swappedResults = await Promise.all(swapPromises)
     
     console.log(`Face swapped ${swappedResults.length} avatars`)
 

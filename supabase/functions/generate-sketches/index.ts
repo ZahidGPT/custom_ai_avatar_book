@@ -39,65 +39,45 @@ serve(async (req) => {
 
     const drawingPrompt = `Convert this image into a clean black and white pencil sketch or drawing outline. Preserve the main facial features and clothing details clearly, but remove all colors and shading. Use fine, neat lines for contours and important details, making it look like a hand-drawn outline suitable for coloring or illustration.`
 
-    // Helpers for rate limiting
-    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms))
-
-    async function generateSketchWithRetry(item: any, attempt = 1): Promise<any> {
-      const maxAttempts = 4
-
-      if (!item.swappedImage) {
-        console.log(`Skipping ${item.name} - no swapped image available`)
-        return { ...item, sketchImage: null }
-      }
-
-      try {
-        console.log(`Generating sketch for ${item.name} (attempt ${attempt}/${maxAttempts})`)
-
-        const output = await replicate.run(
-          "black-forest-labs/flux-kontext-pro",
-          {
-            input: {
-              prompt: drawingPrompt,
-              input_image: item.swappedImage,
-              output_format: "jpg"
-            }
+    const sketchResults = await Promise.all(
+      swappedAvatars.map(async (item) => {
+        if (!item.swappedImage) {
+          console.log(`Skipping ${item.name} - no swapped image available`)
+          return {
+            ...item,
+            sketchImage: null
           }
-        )
-
-        console.log(`Generated sketch for ${item.name}:`, output)
-
-        return {
-          ...item,
-          sketchImage: Array.isArray(output) ? output[0] : output
-        }
-      } catch (error: any) {
-        const status = error?.response?.status
-        const retryAfterHeader = error?.response?.headers?.get?.('retry-after')
-        const retryAfter = retryAfterHeader ? (parseInt(retryAfterHeader) || 0) : 0
-
-        if (status === 429 && attempt < maxAttempts) {
-          const backoff = Math.max(retryAfter, 3) // seconds
-          console.log(`🔄 Rate limited for ${item.name}. Waiting ${backoff}s before retry ${attempt + 1}`)
-          await sleep(backoff * 1000)
-          return generateSketchWithRetry(item, attempt + 1)
         }
 
-        console.error(`Error generating sketch for ${item.name}:`, error)
-        return { ...item, sketchImage: null }
-      }
-    }
+        try {
+          console.log(`Generating sketch for ${item.name}`)
+          
+          const output = await replicate.run(
+            "black-forest-labs/flux-kontext-pro",
+            {
+              input: {
+                prompt: drawingPrompt,
+                input_image: item.swappedImage,
+                output_format: "jpg"
+              }
+            }
+          )
 
-    // Process sequentially to avoid hitting rate limits
-    const sketchResults: any[] = []
-    for (const [index, item] of swappedAvatars.entries()) {
-      const result = await generateSketchWithRetry(item)
-      sketchResults.push(result)
+          console.log(`Generated sketch for ${item.name}:`, output)
 
-      // Gentle pacing between requests if there are more to go
-      if (index < swappedAvatars.length - 1) {
-        await sleep(1500)
-      }
-    }
+          return {
+            ...item,
+            sketchImage: Array.isArray(output) ? output[0] : output
+          }
+        } catch (error) {
+          console.error(`Error generating sketch for ${item.name}:`, error)
+          return {
+            ...item,
+            sketchImage: null
+          }
+        }
+      })
+    )
 
     const successfulSketches = sketchResults.filter(item => item.sketchImage)
     console.log(`Generated ${successfulSketches.length} sketches successfully`)
