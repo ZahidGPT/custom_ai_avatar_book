@@ -30,44 +30,90 @@ serve(async (req) => {
       auth: Deno.env.get('REPLICATE_API_KEY'),
     })
 
-    // Face swap each avatar
-    const swapPromises = avatars.map(async (avatar) => {
+    // Face swap each avatar sequentially with retries to respect rate limits
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+    async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
+      let lastError: any
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          return await fn()
+        } catch (error) {
+          lastError = error
+          const msg = String((error as any)?.message ?? '')
+          const is429 =
+            (error as any)?.response?.status === 429 ||
+            (error as any)?.status === 429 ||
+            msg.includes('429') ||
+            /throttled|rate limit/i.test(msg)
+
+          const retryAfterMatch = /\"retry_after\":\s*(\d+)/.exec(msg)
+          const retryAfterSeconds = retryAfterMatch ? parseInt(retryAfterMatch[1], 10) : 0
+          let headerSeconds = 0
+          try {
+            const h = (error as any)?.response?.headers?.get?.('retry-after')
+            headerSeconds = h ? parseInt(h, 10) : 0
+          } catch (_) {}
+
+          const backoffMs =
+            Math.max(retryAfterSeconds, headerSeconds) * 1000 ||
+            1000 * attempt * attempt + Math.floor(Math.random() * 500)
+
+          console.warn(`Face-swap attempt ${attempt} failed${is429 ? ' (429)' : ''}. Retrying in ${backoffMs}ms`)
+          await sleep(backoffMs)
+        }
+      }
+      throw lastError
+    }
+
+    const swappedResults: any[] = []
+    for (const avatar of avatars) {
       try {
         console.log(`Face swapping ${avatar.name} with original photo`)
 
-        // Call Replicate face swap API
-        const output = await replicate.run(
-          "cdingram/face-swap:d1d6ea8c8be89d664a07a457526f7128109dee7030fdac424788d762c71ed111",
-          {
-            input: {
-              swap_image: uploadedImageUrl,    // original child photo (face to swap in)
-              input_image: avatar.imageUrl     // avatar AI image (base)
+        const output = await runWithRetry(() =>
+          replicate.run(
+            "cdingram/face-swap:d1d6ea8c8be89d664a07a457526f7128109dee7030fdac424788d762c71ed111",
+            {
+              input: {
+                swap_image: uploadedImageUrl, // original child photo (face to swap in)
+                input_image: avatar.imageUrl, // avatar AI image (base)
+              },
             }
-          }
+          )
         )
 
-        return {
+        const swappedUrl = Array.isArray(output)
+          ? output[0]
+          : (typeof output === 'object' &&
+              output !== null &&
+              'url' in (output as any) &&
+              typeof (output as any).url === 'function'
+              ? (output as any).url()
+              : output)
+
+        swappedResults.push({
           id: avatar.id,
           name: avatar.name,
           category: avatar.category,
           avatarImage: avatar.imageUrl,
-          swappedImage: Array.isArray(output) ? output[0] : (typeof output === 'object' && output !== null && 'url' in output && typeof (output as any).url === 'function' ? (output as any).url() : output)
-        }
-      } catch (error) {
+          swappedImage: swappedUrl,
+        })
+      } catch (error: any) {
         console.error(`Error face swapping ${avatar.name}:`, error)
-        return {
+        swappedResults.push({
           id: avatar.id,
           name: avatar.name,
           category: avatar.category,
           avatarImage: avatar.imageUrl,
           swappedImage: null,
-          error: error.message
-        }
+          error: error?.message ?? 'Unknown error',
+        })
       }
-    })
 
-    // Wait for all face swaps to complete
-    const swappedResults = await Promise.all(swapPromises)
+      // Small pacing between requests to be gentle with the API
+      await sleep(800)
+    }
     
     console.log(`Face swapped ${swappedResults.length} avatars`)
 
