@@ -37,7 +37,7 @@ serve(async (req) => {
 
         // Call Replicate face swap API
         const output = await replicate.run(
-          "codeplugtech/face-swap:278a81e7ebb22db98bcba54de985d22cc1abeead2754eb1f2af717247be69b34",
+          "cdingram/face-swap:d1d6ea8c8be89d664a07a457526f7128109dee7030fdac424788d762c71ed111",
           {
             input: {
               swap_image: uploadedImageUrl,    // original child photo (face to swap in)
@@ -51,7 +51,7 @@ serve(async (req) => {
           name: avatar.name,
           category: avatar.category,
           avatarImage: avatar.imageUrl,
-          swappedImage: Array.isArray(output) ? output[0] : output
+          swappedImage: Array.isArray(output) ? output[0] : (typeof output === 'object' && output !== null && 'url' in output && typeof (output as any).url === 'function' ? (output as any).url() : output)
         }
       } catch (error) {
         console.error(`Error face swapping ${avatar.name}:`, error)
