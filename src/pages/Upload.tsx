@@ -73,9 +73,6 @@ export const Upload: React.FC = () => {
       if (data?.swappedAvatars) {
         setSwappedAvatars(data.swappedAvatars);
         toast.success(`🎭 Created ${data.swappedAvatars.length} face-swapped images!`);
-        
-        // Automatically start sketch generation after face swapping
-        handleGenerateSketches(data.swappedAvatars);
       }
     } catch (error) {
       console.error('Error:', error);
@@ -112,9 +109,6 @@ export const Upload: React.FC = () => {
       if (data?.avatars) {
         setGeneratedAvatars(data.avatars);
         toast.success(`Generated ${data.avatars.length} magical avatars!`);
-        
-        // Automatically start face swapping after avatars are generated
-        handleFaceSwap(data.avatars);
       }
     } catch (error) {
       console.error('Error:', error);
