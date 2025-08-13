@@ -5,6 +5,132 @@ import Replicate from "https://esm.sh/replicate@0.25.2"
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+}
+
+// Initialize Supabase client
+const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const supabase = createClient(supabaseUrl, supabaseServiceKey)
+
+// Initialize Replicate
+const replicate = new Replicate({
+  auth: Deno.env.get('REPLICATE_API_KEY'),
+})
+
+// Utility function for sleeping
+const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+// Retry function with exponential backoff
+async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
+  let lastError: any
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      lastError = error
+      const msg = String((error as any)?.message ?? '')
+      const is429 =
+        (error as any)?.response?.status === 429 ||
+        (error as any)?.status === 429 ||
+        msg.includes('429') ||
+        /throttled|rate limit/i.test(msg)
+
+      if (is429) {
+        // Extract retry-after from response headers or error message
+        const retryAfterMatch = /\"retry_after\":\s*(\d+)/.exec(msg)
+        const retryAfterSeconds = retryAfterMatch ? parseInt(retryAfterMatch[1], 10) : 0
+        let headerSeconds = 0
+        try {
+          const h = (error as any)?.response?.headers?.get?.('retry-after')
+          headerSeconds = h ? parseInt(h, 10) : 0
+        } catch (_) {}
+
+        const backoffMs = Math.max(retryAfterSeconds, headerSeconds) * 1000 || (1000 * Math.pow(2, attempt - 1))
+        console.warn(`Rate limited (429). Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
+        await sleep(backoffMs)
+      } else {
+        // For non-429 errors, use exponential backoff
+        const backoffMs = 1000 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 1000)
+        console.warn(`Request failed. Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
+        await sleep(backoffMs)
+      }
+    }
+  }
+  throw lastError
+}
+
+// Function to wait for prediction completion
+async function waitForPrediction(predictionId: string, maxWaitTime = 300000): Promise<any> {
+  const startTime = Date.now()
+  
+  while (Date.now() - startTime < maxWaitTime) {
+    try {
+      const prediction: any = await replicate.predictions.get(predictionId)
+      
+      if (prediction.status === 'succeeded') {
+        return prediction
+      } else if (prediction.status === 'failed') {
+        throw new Error(`Prediction failed: ${prediction.error}`)
+      } else if (prediction.status === 'canceled') {
+        throw new Error('Prediction was canceled')
+      }
+      
+      // Wait 2 seconds before checking again
+      await sleep(2000)
+    } catch (error) {
+      console.error(`Error checking prediction status: ${error}`)
+      await sleep(5000) // Wait longer on error
+    }
+  }
+  
+  throw new Error('Prediction timed out')
+}
+
+// Function to process a single face swap
+async function processFaceSwap(avatar: any, uploadedImageUrl: string): Promise<any> {
+  console.log(`Starting face swap for ${avatar.name}`)
+  
+  try {
+    // Create prediction
+    const prediction = await runWithRetry(() =>
+      replicate.predictions.create({
+        version: "278a81e7ebb22db98bcba54de985d22cc1abeead2754eb1f2af717247be69b34",
+        input: {
+          swap_image: uploadedImageUrl,
+          input_image: avatar.imageUrl,
+        },
+      })
+    )
+    
+    console.log(`Created prediction for ${avatar.name}: ${prediction.id}`)
+    
+    // Wait for completion
+    const completedPrediction = await waitForPrediction(prediction.id)
+    
+    console.log(`Face swap completed for ${avatar.name}`)
+    
+    return {
+      id: avatar.id,
+      name: avatar.name,
+      category: avatar.category,
+      avatarImage: avatar.imageUrl,
+      swappedImage: completedPrediction.output,
+      success: true
+    }
+  } catch (error: any) {
+    console.error(`Error face swapping ${avatar.name}:`, error)
+    return {
+      id: avatar.id,
+      name: avatar.name,
+      category: avatar.category,
+      avatarImage: avatar.imageUrl,
+      swappedImage: null,
+      error: error?.message ?? 'Unknown error',
+      success: false
+    }
+  }
 }
 
 serve(async (req) => {
@@ -14,6 +140,9 @@ serve(async (req) => {
   }
 
   try {
+    const requestId = Math.random().toString(36).substring(7);
+    console.log(`🚀 QUEUE SYSTEM: Face swap function v2.0 loaded - Sequential processing enabled`)
+    console.log(`🚀 QUEUE SYSTEM: Request ID: ${requestId} - Processing started`)
     const { avatars, uploadedImageUrl } = await req.json()
 
     if (!avatars || !uploadedImageUrl) {
@@ -23,105 +152,36 @@ serve(async (req) => {
       )
     }
 
-    console.log(`Face swapping ${avatars.length} avatars`)
+    console.log(`🚀 QUEUE SYSTEM [${requestId}]: Starting face swap queue for ${avatars.length} avatars`)
+    console.log(`🚀 QUEUE SYSTEM [${requestId}]: Will process avatars sequentially with 3-second delays`)
 
-    // Initialize Replicate
-    const replicate = new Replicate({
-      auth: Deno.env.get('REPLICATE_API_KEY'),
-    })
-
-    // Face swap each avatar sequentially with retries to respect rate limits
-    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
-
-    async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 4): Promise<T> {
-      let lastError: any
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          return await fn()
-        } catch (error) {
-          lastError = error
-          const msg = String((error as any)?.message ?? '')
-          const is429 =
-            (error as any)?.response?.status === 429 ||
-            (error as any)?.status === 429 ||
-            msg.includes('429') ||
-            /throttled|rate limit/i.test(msg)
-
-          const retryAfterMatch = /\"retry_after\":\s*(\d+)/.exec(msg)
-          const retryAfterSeconds = retryAfterMatch ? parseInt(retryAfterMatch[1], 10) : 0
-          let headerSeconds = 0
-          try {
-            const h = (error as any)?.response?.headers?.get?.('retry-after')
-            headerSeconds = h ? parseInt(h, 10) : 0
-          } catch (_) {}
-
-          const backoffMs =
-            Math.max(retryAfterSeconds, headerSeconds) * 1000 ||
-            1000 * attempt * attempt + Math.floor(Math.random() * 500)
-
-          console.warn(`Face-swap attempt ${attempt} failed${is429 ? ' (429)' : ''}. Retrying in ${backoffMs}ms`)
-          await sleep(backoffMs)
-        }
-      }
-      throw lastError
-    }
-
+    // Process avatars one by one in a queue
     const swappedResults: any[] = []
-    for (const avatar of avatars) {
-      try {
-        console.log(`Face swapping ${avatar.name} with original photo`)
-
-        const output = await runWithRetry(() =>
-          replicate.run(
-            "cdingram/face-swap:d1d6ea8c8be89d664a07a457526f7128109dee7030fdac424788d762c71ed111",
-            {
-              input: {
-                swap_image: uploadedImageUrl, // original child photo (face to swap in)
-                input_image: avatar.imageUrl, // avatar AI image (base)
-              },
-            }
-          )
-        )
-
-        const swappedUrl = Array.isArray(output)
-          ? output[0]
-          : (typeof output === 'object' &&
-              output !== null &&
-              'url' in (output as any) &&
-              typeof (output as any).url === 'function'
-              ? (output as any).url()
-              : output)
-
-        swappedResults.push({
-          id: avatar.id,
-          name: avatar.name,
-          category: avatar.category,
-          avatarImage: avatar.imageUrl,
-          swappedImage: swappedUrl,
-        })
-      } catch (error: any) {
-        console.error(`Error face swapping ${avatar.name}:`, error)
-        swappedResults.push({
-          id: avatar.id,
-          name: avatar.name,
-          category: avatar.category,
-          avatarImage: avatar.imageUrl,
-          swappedImage: null,
-          error: error?.message ?? 'Unknown error',
-        })
+    
+    for (let i = 0; i < avatars.length; i++) {
+      const avatar = avatars[i]
+      console.log(`🔄 QUEUE SYSTEM [${requestId}]: Processing avatar ${i + 1}/${avatars.length}: ${avatar.name}`)
+      
+      const result = await processFaceSwap(avatar, uploadedImageUrl)
+      swappedResults.push(result)
+      
+      // Add a small delay between requests to be gentle with the API
+      if (i < avatars.length - 1) {
+        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 3 seconds before processing next avatar...`)
+        await sleep(3000)
+        console.log(`✅ QUEUE SYSTEM [${requestId}]: Delay completed, proceeding to next avatar`)
       }
-
-      // Small pacing between requests to be gentle with the API
-      await sleep(800)
     }
     
-    console.log(`Face swapped ${swappedResults.length} avatars`)
+    const successfulSwaps = swappedResults.filter(r => r.success)
+    console.log(`Face swap queue completed: ${successfulSwaps.length}/${avatars.length} successful`)
 
     return new Response(
       JSON.stringify({ 
         success: true,
         swappedAvatars: swappedResults,
-        total: swappedResults.length
+        total: swappedResults.length,
+        successful: successfulSwaps.length
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
@@ -130,7 +190,10 @@ serve(async (req) => {
     console.error('Error in face-swap function:', error)
     return new Response(
       JSON.stringify({ error: error.message }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
+      { 
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }, 
+        status: 500 
+      }
     )
   }
 })

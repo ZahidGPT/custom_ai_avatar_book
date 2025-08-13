@@ -2,3 +2,6 @@ project_id = "kmusxyfbjpefyxcbtpav"
 
 [functions.generate-avatars]
 verify_jwt = false
+
+[functions.face-swap]
+verify_jwt = false

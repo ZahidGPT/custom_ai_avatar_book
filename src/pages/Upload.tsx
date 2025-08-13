@@ -53,10 +53,19 @@ export const Upload: React.FC = () => {
       return;
     }
 
+    // Prevent multiple simultaneous calls
+    if (isSwapping) {
+      toast.error("Face swap already in progress. Please wait...");
+      return;
+    }
+
     setIsSwapping(true);
     setSwappedAvatars([]);
 
     try {
+      // Show initial progress message
+      toast.info(`🎭 Starting face swap queue for ${avatars.length} avatars. This may take a few minutes...`);
+
       const { data, error } = await supabase.functions.invoke('face-swap', {
         body: {
           avatars,
@@ -64,19 +73,68 @@ export const Upload: React.FC = () => {
         }
       });
 
+      console.log('🎭 Raw Supabase response:', { data, error });
+      console.log('🎭 Response type check:', {
+        dataType: typeof data,
+        errorType: typeof error,
+        hasData: !!data,
+        hasError: !!error
+      });
+
       if (error) {
-        console.error('Error face swapping:', error);
+        console.error('🎭 Face swap error:', error);
+        console.error('🎭 Error details:', {
+          message: error.message,
+          status: error.status,
+          response: error.response
+        });
         toast.error('Failed to create face swapped images. Please try again.');
         return;
       }
 
       if (data?.swappedAvatars) {
+        console.log('🎭 Face swap response:', data);
+        console.log('🎭 Generated avatars (current state):', generatedAvatars);
+        console.log('🎭 Swapped avatars:', data.swappedAvatars);
+        console.log('🎭 First swapped avatar sample:', data.swappedAvatars[0]);
+        console.log('🎭 Data structure check:', {
+          hasData: !!data,
+          hasSwappedAvatars: !!data.swappedAvatars,
+          swappedAvatarsLength: data.swappedAvatars?.length,
+          dataKeys: Object.keys(data || {})
+        });
+        
         setSwappedAvatars(data.swappedAvatars);
-        toast.success(`🎭 Created ${data.swappedAvatars.length} face-swapped images!`);
+        
+        // Show detailed results
+        const successful = data.successful || data.swappedAvatars.filter((a: any) => a.success).length;
+        const failed = data.swappedAvatars.length - successful;
+        
+        if (failed > 0) {
+          toast.success(`🎭 Face swap completed! ${successful} successful, ${failed} failed. Starting sketch generation...`);
+        } else {
+          toast.success(`🎭 Successfully created ${successful} face-swapped images! Starting sketch generation...`);
+        }
+        
+        // Automatically start sketch generation after face swap completion
+        const successfulSwaps = data.swappedAvatars.filter((a: any) => a.success && a.swappedImage);
+        console.log('🎭 Successful swaps for sketch generation:', successfulSwaps);
+        
+        if (successfulSwaps.length > 0) {
+          setTimeout(() => {
+            handleGenerateSketches(successfulSwaps);
+          }, 1000); // Small delay to show the success message
+        }
+      } else {
+        console.error('🎭 No swappedAvatars in response:', data);
+        toast.error('Face swap response missing data. Please try again.');
       }
-    } catch (error) {
-      console.error('Error:', error);
-      toast.error('Something went wrong with face swapping. Please try again.');
+    } catch (invokeError) {
+      console.error('🎭 Function invocation error:', invokeError);
+      console.error('🎭 Error type:', typeof invokeError);
+      console.error('🎭 Error message:', invokeError.message);
+      console.error('🎭 Error stack:', invokeError.stack);
+      toast.error('Failed to invoke face swap function. Please try again.');
     } finally {
       setIsSwapping(false);
     }
@@ -89,7 +147,9 @@ export const Upload: React.FC = () => {
     }
 
     setIsGenerating(true);
-    setGeneratedAvatars([]);
+    // Don't clear generatedAvatars here - only clear swapped and sketch states
+    setSwappedAvatars([]);
+    setSketchAvatars([]);
 
     try {
       const { data, error } = await supabase.functions.invoke('generate-avatars', {
@@ -108,7 +168,12 @@ export const Upload: React.FC = () => {
 
       if (data?.avatars) {
         setGeneratedAvatars(data.avatars);
-        toast.success(`Generated ${data.avatars.length} magical avatars!`);
+        toast.success(`Generated ${data.avatars.length} magical avatars! Starting face swap process...`);
+        
+        // Automatically start face swap after avatar generation
+        setTimeout(() => {
+          handleFaceSwap(data.avatars);
+        }, 1000); // Small delay to show the success message
       }
     } catch (error) {
       console.error('Error:', error);
@@ -142,8 +207,14 @@ export const Upload: React.FC = () => {
 
       if (data?.sketches) {
         setSketchAvatars(data.sketches);
-        const successfulSketches = data.sketches.filter((item: any) => item.sketchImage);
-        toast.success(`🎨 Created ${successfulSketches.length} coloring page sketches!`);
+        const successfulSketches = data.successful || data.sketches.filter((item: any) => item.success).length;
+        const failed = data.sketches.length - successfulSketches;
+        
+        if (failed > 0) {
+          toast.success(`🎨 Sketch generation completed! ${successfulSketches} successful, ${failed} failed.`);
+        } else {
+          toast.success(`🎨 Successfully created ${successfulSketches} coloring page sketches!`);
+        }
       }
     } catch (error) {
       console.error('Error:', error);
@@ -325,7 +396,7 @@ export const Upload: React.FC = () => {
                   🎨 Creating Coloring Page Sketches...
                 </h3>
                 <p className="font-magic text-muted-foreground">
-                  Converting face-swapped images to pencil sketches
+                  Converting face-swapped images to pencil sketches (processing one at a time)
                 </p>
               </div>
             </div>
@@ -336,34 +407,41 @@ export const Upload: React.FC = () => {
             <div className="space-y-6">
               <div className="text-center">
                 <h2 className="font-fairytale text-3xl font-bold text-foreground mb-2">
-                  {sketchAvatars.length > 0 ? '🎨 Your Coloring Page Collection' : 
-                   swappedAvatars.length > 0 ? '🎭 Your Face-Swapped Career Avatars' : 
-                   '✨ Your Magical Career Avatars ✨'}
+                  🚀 Your Career Avatar Journey
                 </h2>
                 <p className="font-magic text-muted-foreground">
                   {sketchAvatars.length > 0 
-                    ? `${sketchAvatars.filter(item => item.sketchImage).length} coloring page sketches ready!` 
+                    ? `🎨 Complete! ${sketchAvatars.filter(item => item.sketchImage).length} coloring page sketches ready!` 
                     : swappedAvatars.length > 0 
-                      ? `${swappedAvatars.length} face-swapped images ready!` 
-                      : `${generatedAvatars.length} unique avatars generated just for you!`
+                      ? `🎭 Face swap in progress... ${swappedAvatars.filter(item => item.success).length}/${generatedAvatars.length} completed` 
+                      : `✨ Step 1: ${generatedAvatars.length} AI avatars generated!`
                   }
                 </p>
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {(sketchAvatars.length > 0 ? sketchAvatars : 
-                  swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
-                  const hasSketch = 'sketchImage' in item;
-                  const isSwapped = 'swappedImage' in item;
-                  const avatarImage = isSwapped ? item.avatarImage : item.imageUrl;
-                  const swappedImage = isSwapped ? item.swappedImage : null;
-                  const sketchImage = hasSketch ? item.sketchImage : null;
+                {(generatedAvatars.length > 0 ? generatedAvatars : swappedAvatars).map((item, index) => {
+                  // Find corresponding face-swapped and sketch versions
+                  const swappedItem = swappedAvatars.find(s => s.id === item.id) || null;
+                  const sketchItem = sketchAvatars.find(s => s.id === item.id) || null;
+                  
+                  console.log(`🎭 Avatar ${item.name}:`, { 
+                    avatarId: item.id, 
+                    swappedItem: swappedItem ? { id: swappedItem.id, swappedImage: swappedItem.swappedImage } : null,
+                    sketchItem: sketchItem ? { id: sketchItem.id, sketchImage: sketchItem.sketchImage } : null
+                  });
+                  
+                  // Use the appropriate image source based on what's available
+                  const avatarImage = item.imageUrl || item.avatarImage || item.swappedImage;
+                  const swappedImage = swappedItem?.swappedImage || null;
+                  const sketchImage = sketchItem?.sketchImage || null;
+                  const hasError = swappedItem?.error || null;
                   
                   return (
                     <Card key={item.id || index} className="overflow-hidden shadow-sparkle hover:shadow-glow transition-all duration-300 group">
                       <CardContent className="p-0">
-                        {/* Three-column layout for sketches */}
-                        {hasSketch ? (
+                        {/* Three-column layout for all stages */}
+                        {sketchImage ? (
                           <div className="grid grid-cols-3 gap-1">
                             {/* Profession label spanning all columns */}
                             <div className="col-span-3 p-3 bg-muted/50 text-center">
@@ -373,6 +451,10 @@ export const Upload: React.FC = () => {
                               <p className="text-xs text-muted-foreground capitalize">
                                 {item.category || 'Professional'}
                               </p>
+                              <div className="flex items-center justify-center gap-2 mt-1">
+                                <div className="w-2 h-2 rounded-full bg-green-500"></div>
+                                <span className="text-xs text-green-600">Complete</span>
+                              </div>
                             </div>
                             
                             {/* Avatar Image */}
@@ -408,7 +490,14 @@ export const Upload: React.FC = () => {
                                 </>
                               ) : (
                                 <div className="w-full h-full bg-muted flex items-center justify-center">
-                                  <X className="h-4 w-4 text-muted-foreground" />
+                                  {item.error ? (
+                                    <div className="text-center p-1">
+                                      <X className="h-3 w-3 text-red-500 mx-auto mb-1" />
+                                      <p className="text-xs text-red-500">Failed</p>
+                                    </div>
+                                  ) : (
+                                    <X className="h-4 w-4 text-muted-foreground" />
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -465,8 +554,13 @@ export const Upload: React.FC = () => {
                                 <div className="text-center">
                                   <X className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                                   <p className="text-sm text-muted-foreground">
-                                    {isSwapped ? 'Face swap failed' : 'Failed to generate'}
+                                    {hasError ? 'Face swap failed' : 'Failed to generate'}
                                   </p>
+                                  {hasError && (
+                                    <p className="text-xs text-red-500 mt-1 max-w-[200px] truncate">
+                                      {hasError}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -477,6 +571,22 @@ export const Upload: React.FC = () => {
                               <p className="text-sm text-muted-foreground capitalize">
                                 {item.category || 'Professional'}
                               </p>
+                              <div className="flex items-center gap-2 mt-2">
+                                <div className="w-2 h-2 rounded-full bg-green-500"></div>
+                                <span className="text-xs text-green-600">AI Avatar</span>
+                                {swappedImage && (
+                                  <>
+                                    <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                                    <span className="text-xs text-blue-600">Face Swapped</span>
+                                  </>
+                                )}
+                                {sketchImage && (
+                                  <>
+                                    <div className="w-2 h-2 rounded-full bg-purple-500"></div>
+                                    <span className="text-xs text-purple-600">Sketch Ready</span>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </>
                         )}
@@ -486,8 +596,8 @@ export const Upload: React.FC = () => {
                 })}
               </div>
 
-              {/* Generate More Button - only show if we haven't started face swapping */}
-              {generatedAvatars.length > 0 && swappedAvatars.length === 0 && !isSwapping && (
+              {/* Generate More Button - reset entire workflow */}
+              {generatedAvatars.length > 0 && !isGenerating && !isSwapping && !isGeneratingSketches && (
                 <div className="text-center pt-4">
                   <MagicButton
                     variant="magic"
@@ -503,7 +613,7 @@ export const Upload: React.FC = () => {
                     ) : (
                       <>
                         <Sparkles className="mr-2 h-4 w-4" />
-                        Generate More Avatars
+                        Start New Journey
                       </>
                     )}
                   </MagicButton>
@@ -589,20 +699,23 @@ export const Upload: React.FC = () => {
                 </div>
               )}
               
-              {/* Face Swap Button - manual trigger if needed */}
-              {generatedAvatars.length > 0 && swappedAvatars.length === 0 && !isSwapping && (
+              {/* Progress Indicator */}
+              {generatedAvatars.length > 0 && (
                 <div className="text-center pt-4">
-                  <MagicButton
-                    variant="hero"
-                    size="lg"
-                    onClick={() => handleFaceSwap(generatedAvatars)}
-                    disabled={isSwapping}
-                    className="group"
-                  >
-                    <Sparkles className="mr-2 h-5 w-5 group-hover:animate-spin" />
-                    <span>🎭 Create Face-Swapped Versions</span>
-                    <Sparkles className="ml-2 h-5 w-5 group-hover:animate-spin" />
-                  </MagicButton>
+                  <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground">
+                    <div className={`flex items-center gap-2 ${generatedAvatars.length > 0 ? 'text-primary' : ''}`}>
+                      <div className={`w-3 h-3 rounded-full ${generatedAvatars.length > 0 ? 'bg-primary' : 'bg-muted'}`}></div>
+                      <span>AI Avatars Generated</span>
+                    </div>
+                    <div className={`flex items-center gap-2 ${swappedAvatars.length > 0 ? 'text-primary' : ''}`}>
+                      <div className={`w-3 h-3 rounded-full ${swappedAvatars.length > 0 ? 'bg-primary' : 'bg-muted'}`}></div>
+                      <span>Face Swap</span>
+                    </div>
+                    <div className={`flex items-center gap-2 ${sketchAvatars.length > 0 ? 'text-primary' : ''}`}>
+                      <div className={`w-3 h-3 rounded-full ${sketchAvatars.length > 0 ? 'bg-primary' : 'bg-muted'}`}></div>
+                      <span>Sketch Generation</span>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

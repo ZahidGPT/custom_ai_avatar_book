@@ -4,24 +4,147 @@ import Replicate from "https://esm.sh/replicate@0.25.2"
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Max-Age": "86400",
+}
+
+// Initialize Replicate
+const replicate = new Replicate({
+  auth: Deno.env.get('REPLICATE_API_KEY'),
+})
+
+// Utility function for sleeping
+const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+// Retry function with exponential backoff
+async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
+  let lastError: any
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      lastError = error
+      const msg = String((error as any)?.message ?? '')
+      const is429 =
+        (error as any)?.response?.status === 429 ||
+        (error as any)?.status === 429 ||
+        msg.includes('429') ||
+        /throttled|rate limit/i.test(msg)
+
+      if (is429) {
+        // Extract retry-after from response headers or error message
+        const retryAfterMatch = /\"retry_after\":\s*(\d+)/.exec(msg)
+        const retryAfterSeconds = retryAfterMatch ? parseInt(retryAfterMatch[1], 10) : 0
+        let headerSeconds = 0
+        try {
+          const h = (error as any)?.response?.headers?.get?.('retry-after')
+          headerSeconds = h ? parseInt(h, 10) : 0
+        } catch (_) {}
+
+        const backoffMs = Math.max(retryAfterSeconds, headerSeconds) * 1000 || (1000 * Math.pow(2, attempt - 1))
+        console.warn(`Rate limited (429). Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
+        await sleep(backoffMs)
+      } else {
+        // For non-429 errors, use exponential backoff
+        const backoffMs = 1000 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 1000)
+        console.warn(`Request failed. Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
+        await sleep(backoffMs)
+      }
+    }
+  }
+  throw lastError
+}
+
+// Function to wait for prediction completion
+async function waitForPrediction(predictionId: string, maxWaitTime = 300000): Promise<any> {
+  const startTime = Date.now()
+  
+  while (Date.now() - startTime < maxWaitTime) {
+    try {
+      const prediction: any = await replicate.predictions.get(predictionId)
+      
+      if (prediction.status === 'succeeded') {
+        return prediction
+      } else if (prediction.status === 'failed') {
+        throw new Error(`Prediction failed: ${prediction.error}`)
+      } else if (prediction.status === 'canceled') {
+        throw new Error('Prediction was canceled')
+      }
+      
+      // Wait 2 seconds before checking again
+      await sleep(2000)
+    } catch (error) {
+      console.error(`Error checking prediction status: ${error}`)
+      await sleep(5000) // Wait longer on error
+    }
+  }
+  
+  throw new Error('Prediction timed out')
+}
+
+// Function to process a single sketch generation
+async function processSketchGeneration(item: any): Promise<any> {
+  console.log(`Starting sketch generation for ${item.name}`)
+  
+  if (!item.swappedImage) {
+    console.log(`Skipping ${item.name} - no swapped image available`)
+    return {
+      ...item,
+      sketchImage: null,
+      success: false,
+      error: 'No swapped image available'
+    }
+  }
+
+  try {
+    const drawingPrompt = `Convert this image into a clean black and white pencil sketch or drawing outline. Preserve the main facial features and clothing details clearly, but remove all colors and shading. Use fine, neat lines for contours and important details, making it look like a hand-drawn outline suitable for coloring or illustration.`
+
+    // Create prediction
+    const prediction = await runWithRetry(() =>
+      replicate.predictions.create({
+        version: "black-forest-labs/flux-kontext-pro",
+        input: {
+          prompt: drawingPrompt,
+          input_image: item.swappedImage,
+          output_format: "jpg"
+        },
+      })
+    )
+    
+    console.log(`Created prediction for ${item.name}: ${prediction.id}`)
+    
+    // Wait for completion
+    const completedPrediction = await waitForPrediction(prediction.id)
+    
+    console.log(`Sketch generation completed for ${item.name}`)
+    
+    return {
+      ...item,
+      sketchImage: completedPrediction.output,
+      success: true
+    }
+  } catch (error: any) {
+    console.error(`Error generating sketch for ${item.name}:`, error)
+    return {
+      ...item,
+      sketchImage: null,
+      error: error?.message ?? 'Unknown error',
+      success: false
+    }
+  }
 }
 
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+    return new Response(null, { headers: corsHeaders })
   }
 
   try {
-    const REPLICATE_API_KEY = Deno.env.get('REPLICATE_API_KEY')
-    if (!REPLICATE_API_KEY) {
-      throw new Error('REPLICATE_API_KEY is not set')
-    }
-
-    const replicate = new Replicate({
-      auth: REPLICATE_API_KEY,
-    })
-
+    const requestId = Math.random().toString(36).substring(7);
+    console.log(`🎨 QUEUE SYSTEM: Sketch generation function v2.0 loaded - Sequential processing enabled`)
+    console.log(`🎨 QUEUE SYSTEM: Request ID: ${requestId} - Processing started`)
+    
     const body = await req.json()
     const { swappedAvatars } = body
 
@@ -35,56 +158,36 @@ serve(async (req) => {
       )
     }
 
-    console.log(`Generating sketches for ${swappedAvatars.length} face-swapped images`)
+    console.log(`🎨 QUEUE SYSTEM [${requestId}]: Starting sketch generation queue for ${swappedAvatars.length} images`)
+    console.log(`🎨 QUEUE SYSTEM [${requestId}]: Will process sketches sequentially with 3-second delays`)
 
-    const drawingPrompt = `Convert this image into a clean black and white pencil sketch or drawing outline. Preserve the main facial features and clothing details clearly, but remove all colors and shading. Use fine, neat lines for contours and important details, making it look like a hand-drawn outline suitable for coloring or illustration.`
-
-    const sketchResults = await Promise.all(
-      swappedAvatars.map(async (item) => {
-        if (!item.swappedImage) {
-          console.log(`Skipping ${item.name} - no swapped image available`)
-          return {
-            ...item,
-            sketchImage: null
-          }
-        }
-
-        try {
-          console.log(`Generating sketch for ${item.name}`)
-          
-          const output = await replicate.run(
-            "black-forest-labs/flux-kontext-pro",
-            {
-              input: {
-                prompt: drawingPrompt,
-                input_image: item.swappedImage,
-                output_format: "jpg"
-              }
-            }
-          )
-
-          console.log(`Generated sketch for ${item.name}:`, output)
-
-          return {
-            ...item,
-            sketchImage: Array.isArray(output) ? output[0] : output
-          }
-        } catch (error) {
-          console.error(`Error generating sketch for ${item.name}:`, error)
-          return {
-            ...item,
-            sketchImage: null
-          }
-        }
-      })
-    )
-
-    const successfulSketches = sketchResults.filter(item => item.sketchImage)
-    console.log(`Generated ${successfulSketches.length} sketches successfully`)
+    // Process sketches one by one in a queue
+    const sketchResults: any[] = []
+    
+    for (let i = 0; i < swappedAvatars.length; i++) {
+      const item = swappedAvatars[i]
+      console.log(`🔄 QUEUE SYSTEM [${requestId}]: Processing sketch ${i + 1}/${swappedAvatars.length}: ${item.name}`)
+      
+      const result = await processSketchGeneration(item)
+      sketchResults.push(result)
+      
+      // Add a small delay between requests to be gentle with the API
+      if (i < swappedAvatars.length - 1) {
+        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 3 seconds before processing next sketch...`)
+        await sleep(3000)
+        console.log(`✅ QUEUE SYSTEM [${requestId}]: Delay completed, proceeding to next sketch`)
+      }
+    }
+    
+    const successfulSketches = sketchResults.filter(r => r.success)
+    console.log(`🎨 QUEUE SYSTEM [${requestId}]: Sketch generation completed: ${successfulSketches.length}/${swappedAvatars.length} successful`)
 
     return new Response(
       JSON.stringify({ 
+        success: true,
         sketches: sketchResults,
+        total: sketchResults.length,
+        successful: successfulSketches.length,
         message: `Generated ${successfulSketches.length} out of ${swappedAvatars.length} sketches`
       }),
       {
@@ -94,7 +197,7 @@ serve(async (req) => {
     )
 
   } catch (error) {
-    console.error("Error in generate-sketches function:", error)
+    console.error('Error in generate-sketches function:', error)
     return new Response(
       JSON.stringify({ error: error.message }),
       {
