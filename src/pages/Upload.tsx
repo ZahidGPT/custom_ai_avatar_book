@@ -2,10 +2,11 @@ import React, { useState, useCallback } from "react";
 import { StepWizard } from "@/components/StepWizard";
 import { MagicButton } from "@/components/ui/magic-button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft, Loader2 } from "lucide-react";
+import { Upload as UploadIcon, Check, X, Camera, Sun, Sparkles, ArrowLeft, Loader2, Download } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import JSZip from "jszip";
 
 export const Upload: React.FC = () => {
   const location = useLocation();
@@ -20,6 +21,7 @@ export const Upload: React.FC = () => {
   const [swappedAvatars, setSwappedAvatars] = useState<any[]>([]);
   const [isGeneratingSketches, setIsGeneratingSketches] = useState(false);
   const [sketchAvatars, setSketchAvatars] = useState<any[]>([]);
+  const [isCreatingZip, setIsCreatingZip] = useState(false);
 
   const handleImageUpload = useCallback((file: File) => {
     if (file && file.type.startsWith('image/')) {
@@ -218,9 +220,104 @@ export const Upload: React.FC = () => {
       }
     } catch (error) {
       console.error('Error:', error);
-      toast.error('Something went wrong with sketch generation. Please try again.');
+      toast.error('Something went wrong. Please try again.');
     } finally {
       setIsGeneratingSketches(false);
+    }
+  };
+
+  // Function to download both sketch and face-swapped images in a ZIP file
+  const handleDownloadAllImages = async () => {
+    if (!swappedAvatars.length && !sketchAvatars.length) {
+      toast.error("No images available for download");
+      return;
+    }
+
+    setIsCreatingZip(true);
+
+    try {
+      toast.info("📦 Creating ZIP file with all images...");
+      
+      const zip = new JSZip();
+      const faceSwappedFolder = zip.folder("face-swapped-images");
+      const sketchFolder = zip.folder("coloring-page-sketches");
+      
+      let totalImages = 0;
+      let processedImages = 0;
+
+      // Add face-swapped images
+      if (swappedAvatars.length > 0) {
+        for (const item of swappedAvatars) {
+          if (item.swappedImage) {
+            try {
+              const response = await fetch(item.swappedImage);
+              const blob = await response.blob();
+              const fileName = `face-swapped-${item.name || 'avatar'}.jpg`;
+              faceSwappedFolder?.file(fileName, blob);
+              totalImages++;
+              processedImages++;
+              
+              // Update progress
+              if (processedImages % 2 === 0) {
+                toast.info(`📦 Processing images... ${processedImages}/${totalImages}`);
+              }
+            } catch (error) {
+              console.error(`Failed to add face-swapped image for ${item.name}:`, error);
+            }
+          }
+        }
+      }
+
+      // Add sketch images
+      if (sketchAvatars.length > 0) {
+        for (const item of sketchAvatars) {
+          if (item.sketchImage) {
+            try {
+              const response = await fetch(item.sketchImage);
+              const blob = await response.blob();
+              const fileName = `coloring-page-${item.name || 'avatar'}.jpg`;
+              sketchFolder?.file(fileName, blob);
+              totalImages++;
+              processedImages++;
+              
+              // Update progress
+              if (processedImages % 2 === 0) {
+                toast.info(`📦 Processing images... ${processedImages}/${totalImages}`);
+              }
+            } catch (error) {
+              console.error(`Failed to add sketch image for ${item.name}:`, error);
+            }
+          }
+        }
+      }
+
+      if (totalImages === 0) {
+        toast.error("No images found to download");
+        return;
+      }
+
+      toast.info("📦 Generating ZIP file...");
+
+      // Generate and download ZIP file
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      const url = window.URL.createObjectURL(zipBlob);
+      
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `career-avatars-collection-${new Date().toISOString().split('T')[0]}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Clean up the blob URL
+      window.URL.revokeObjectURL(url);
+      
+      toast.success(`📦 Downloaded ${totalImages} images in ZIP file!`);
+    } catch (error) {
+      console.error('Download failed:', error);
+      toast.error('Failed to create ZIP file. Please try again.');
+    } finally {
+      setIsCreatingZip(false);
     }
   };
 
@@ -699,6 +796,40 @@ export const Upload: React.FC = () => {
                 </div>
               )}
               
+              {/* Download All Images Button */}
+              {(swappedAvatars.length > 0 || sketchAvatars.length > 0) && (
+                <div className="text-center pt-6">
+                  <MagicButton
+                    variant="hero"
+                    size="lg"
+                    onClick={handleDownloadAllImages}
+                    disabled={isCreatingZip}
+                    className="group"
+                  >
+                    {isCreatingZip ? (
+                      <>
+                        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                        <span>Creating ZIP...</span>
+                        <Loader2 className="ml-2 h-5 w-5 animate-spin" />
+                      </>
+                    ) : (
+                      <>
+                        <Download className="mr-2 h-5 w-5 group-hover:animate-bounce" />
+                        <span>Download All Images (ZIP) - {(() => {
+                          const faceSwappedCount = swappedAvatars.filter(item => item.swappedImage).length;
+                          const sketchCount = sketchAvatars.filter(item => item.sketchImage).length;
+                          return `${faceSwappedCount + sketchCount} images`;
+                        })()}</span>
+                        <Download className="ml-2 h-5 w-5 group-hover:animate-bounce" />
+                      </>
+                    )}
+                  </MagicButton>
+                  <p className="text-sm text-muted-foreground mt-2">
+                    Includes both face-swapped images and coloring page sketches
+                  </p>
+                </div>
+              )}
+
               {/* Progress Indicator */}
               {generatedAvatars.length > 0 && (
                 <div className="text-center pt-4">
