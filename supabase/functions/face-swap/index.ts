@@ -47,7 +47,11 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T>
           headerSeconds = h ? parseInt(h, 10) : 0
         } catch (_) {}
 
-        const backoffMs = Math.max(retryAfterSeconds, headerSeconds) * 1000 || (1000 * Math.pow(2, attempt - 1))
+        // Use the retry-after value from API, or exponential backoff with longer delays
+        const baseDelay = Math.max(retryAfterSeconds, headerSeconds) * 1000
+        const exponentialDelay = 2000 * Math.pow(2, attempt - 1) // Start with 2s, then 4s, 8s, 16s, 32s
+        const backoffMs = baseDelay || exponentialDelay
+        
         console.warn(`Rate limited (429). Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
         await sleep(backoffMs)
       } else {
@@ -62,7 +66,7 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T>
 }
 
 // Function to wait for prediction completion
-async function waitForPrediction(predictionId: string, maxWaitTime = 300000): Promise<any> {
+async function waitForPrediction(predictionId: string, maxWaitTime = 600000): Promise<any> {
   const startTime = Date.now()
   
   while (Date.now() - startTime < maxWaitTime) {
@@ -85,7 +89,7 @@ async function waitForPrediction(predictionId: string, maxWaitTime = 300000): Pr
     }
   }
   
-  throw new Error('Prediction timed out')
+  throw new Error('Prediction timed out after 10 minutes')
 }
 
 // Function to process a single face swap
@@ -93,6 +97,16 @@ async function processFaceSwap(avatar: any, uploadedImageUrl: string): Promise<a
   console.log(`Starting face swap for ${avatar.name}`)
   
   try {
+    // Validate inputs
+    if (!avatar.imageUrl) {
+      throw new Error('Avatar image URL is missing')
+    }
+    if (!uploadedImageUrl) {
+      throw new Error('Uploaded image URL is missing')
+    }
+    
+    console.log(`🔄 Creating prediction for ${avatar.name} with image: ${avatar.imageUrl.substring(0, 50)}...`)
+    
     // Create prediction
     const prediction = await runWithRetry(() =>
       replicate.predictions.create({
@@ -107,7 +121,12 @@ async function processFaceSwap(avatar: any, uploadedImageUrl: string): Promise<a
     console.log(`Created prediction for ${avatar.name}: ${prediction.id}`)
     
     // Wait for completion
+    console.log(`⏳ Waiting for prediction completion for ${avatar.name}...`)
     const completedPrediction = await waitForPrediction(prediction.id)
+    
+    if (!completedPrediction.output) {
+      throw new Error('Prediction completed but no output received')
+    }
     
     console.log(`Face swap completed for ${avatar.name}`)
     
@@ -120,14 +139,17 @@ async function processFaceSwap(avatar: any, uploadedImageUrl: string): Promise<a
       success: true
     }
   } catch (error: any) {
-    console.error(`Error face swapping ${avatar.name}:`, error)
+    const errorMessage = error?.message || 'Unknown error'
+    const errorDetails = error?.response?.status ? `HTTP ${error.response.status}: ${errorMessage}` : errorMessage
+    console.error(`Error face swapping ${avatar.name}:`, errorDetails)
+    
     return {
       id: avatar.id,
       name: avatar.name,
       category: avatar.category,
       avatarImage: avatar.imageUrl,
       swappedImage: null,
-      error: error?.message ?? 'Unknown error',
+      error: errorDetails,
       success: false
     }
   }
@@ -153,10 +175,17 @@ serve(async (req) => {
     }
 
     console.log(`🚀 QUEUE SYSTEM [${requestId}]: Starting face swap queue for ${avatars.length} avatars`)
-    console.log(`🚀 QUEUE SYSTEM [${requestId}]: Will process avatars sequentially with 3-second delays`)
+    console.log(`🚀 QUEUE SYSTEM [${requestId}]: Will process avatars sequentially with 5-second delays`)
+
+    // Add initial delay to ensure we're not hitting rate limits from previous requests
+    console.log(`⏳ QUEUE SYSTEM [${requestId}]: Initial 3-second delay before starting...`)
+    await sleep(3000)
+    console.log(`✅ QUEUE SYSTEM [${requestId}]: Initial delay completed, starting avatar processing`)
 
     // Process avatars one by one in a queue
     const swappedResults: any[] = []
+    let successfulCount = 0
+    let failedCount = 0
     
     for (let i = 0; i < avatars.length; i++) {
       const avatar = avatars[i]
@@ -165,16 +194,34 @@ serve(async (req) => {
       const result = await processFaceSwap(avatar, uploadedImageUrl)
       swappedResults.push(result)
       
-      // Add a small delay between requests to be gentle with the API
+      // Track success/failure
+      if (result.success) {
+        successfulCount++
+        console.log(`✅ QUEUE SYSTEM [${requestId}]: SUCCESS - ${avatar.name} (${successfulCount}/${i + 1} successful so far)`)
+      } else {
+        failedCount++
+        console.log(`❌ QUEUE SYSTEM [${requestId}]: FAILED - ${avatar.name} - Error: ${result.error}`)
+      }
+      
+      // Add a longer delay between requests to be more gentle with the API
       if (i < avatars.length - 1) {
-        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 3 seconds before processing next avatar...`)
-        await sleep(3000)
+        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 5 seconds before processing next avatar...`)
+        await sleep(5000)
         console.log(`✅ QUEUE SYSTEM [${requestId}]: Delay completed, proceeding to next avatar`)
       }
     }
     
     const successfulSwaps = swappedResults.filter(r => r.success)
-    console.log(`Face swap queue completed: ${successfulSwaps.length}/${avatars.length} successful`)
+    console.log(`🎯 QUEUE SYSTEM [${requestId}]: FINAL RESULTS - ${successfulSwaps.length}/${avatars.length} successful, ${failedCount} failed`)
+    
+    // Log details of failed attempts
+    const failedSwaps = swappedResults.filter(r => !r.success)
+    if (failedSwaps.length > 0) {
+      console.log(`❌ QUEUE SYSTEM [${requestId}]: FAILED AVATARS:`)
+      failedSwaps.forEach((failed, index) => {
+        console.log(`   ${index + 1}. ${failed.name}: ${failed.error}`)
+      })
+    }
 
     return new Response(
       JSON.stringify({ 

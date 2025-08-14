@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { StepWizard } from "@/components/StepWizard";
 import { MagicButton } from "@/components/ui/magic-button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,6 +22,31 @@ export const Upload: React.FC = () => {
   const [isGeneratingSketches, setIsGeneratingSketches] = useState(false);
   const [sketchAvatars, setSketchAvatars] = useState<any[]>([]);
   const [isCreatingZip, setIsCreatingZip] = useState(false);
+
+  // Debug useEffect to monitor state changes
+  useEffect(() => {
+    console.log('🎭 swappedAvatars state changed:', {
+      length: swappedAvatars.length,
+      items: swappedAvatars.map(item => ({
+        name: item.name,
+        id: item.id,
+        success: item.success,
+        hasSwappedImage: !!item.swappedImage
+      }))
+    });
+  }, [swappedAvatars]);
+
+  // Debug useEffect to monitor generatedAvatars state changes
+  useEffect(() => {
+    console.log('🎭 generatedAvatars state changed:', {
+      length: generatedAvatars.length,
+      items: generatedAvatars.map(item => ({
+        name: item.name,
+        id: item.id,
+        hasImageUrl: !!item.imageUrl
+      }))
+    });
+  }, [generatedAvatars]);
 
   const handleImageUpload = useCallback((file: File) => {
     if (file && file.type.startsWith('image/')) {
@@ -106,6 +131,18 @@ export const Upload: React.FC = () => {
           dataKeys: Object.keys(data || {})
         });
         
+        // Log successful swaps specifically
+        const successfulSwaps = data.swappedAvatars.filter((a: any) => a.success);
+        console.log('🎭 Successful swaps found:', successfulSwaps.length);
+        successfulSwaps.forEach((swap, index) => {
+          console.log(`🎭 Successful swap ${index + 1}:`, {
+            name: swap.name,
+            id: swap.id,
+            hasSwappedImage: !!swap.swappedImage,
+            swappedImageUrl: swap.swappedImage
+          });
+        });
+        
         setSwappedAvatars(data.swappedAvatars);
         
         // Show detailed results
@@ -119,12 +156,12 @@ export const Upload: React.FC = () => {
         }
         
         // Automatically start sketch generation after face swap completion
-        const successfulSwaps = data.swappedAvatars.filter((a: any) => a.success && a.swappedImage);
-        console.log('🎭 Successful swaps for sketch generation:', successfulSwaps);
+        const successfulSwapsForSketch = data.swappedAvatars.filter((a: any) => a.success && a.swappedImage);
+        console.log('🎭 Successful swaps for sketch generation:', successfulSwapsForSketch);
         
-        if (successfulSwaps.length > 0) {
+        if (successfulSwapsForSketch.length > 0) {
           setTimeout(() => {
-            handleGenerateSketches(successfulSwaps);
+            handleGenerateSketches(successfulSwapsForSketch);
           }, 1000); // Small delay to show the success message
         }
       } else {
@@ -514,10 +551,48 @@ export const Upload: React.FC = () => {
                       : `✨ Step 1: ${generatedAvatars.length} AI avatars generated!`
                   }
                 </p>
+                
+                {/* Debug section - temporary */}
+                {swappedAvatars.length > 0 && (
+                  <div className="mt-4 p-4 bg-yellow-100 rounded-lg">
+                    <h3 className="font-bold text-yellow-800">Debug Info:</h3>
+                    <p className="text-sm text-yellow-700">
+                      Swapped Avatars: {swappedAvatars.length} | 
+                      Successful: {swappedAvatars.filter(item => item.success).length} | 
+                      With Images: {swappedAvatars.filter(item => item.swappedImage).length}
+                    </p>
+                    <div className="text-xs text-yellow-600 mt-2">
+                      {swappedAvatars.map((item, index) => (
+                        <div key={index}>
+                          {item.name}: {item.success ? '✅' : '❌'} {item.swappedImage ? '🖼️' : '📄'}
+                        </div>
+                      ))}
+                    </div>
+                    <button 
+                      onClick={() => {
+                        console.log('🎭 Force display test - swappedAvatars:', swappedAvatars);
+                        console.log('🎭 Force display test - generatedAvatars:', generatedAvatars);
+                      }}
+                      className="mt-2 px-3 py-1 bg-blue-500 text-white rounded text-xs"
+                    >
+                      Log Data to Console
+                    </button>
+                  </div>
+                )}
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {(generatedAvatars.length > 0 ? generatedAvatars : swappedAvatars).map((item, index) => {
+                {(swappedAvatars.length > 0 ? swappedAvatars : generatedAvatars).map((item, index) => {
+                  // Debug: Log what we're rendering
+                  console.log(`🎭 Rendering item ${index}:`, {
+                    name: item.name,
+                    id: item.id,
+                    source: swappedAvatars.length > 0 ? 'swappedAvatars' : 'generatedAvatars',
+                    hasImageUrl: !!item.imageUrl,
+                    hasSwappedImage: !!item.swappedImage,
+                    success: item.success
+                  });
+                  
                   // Find corresponding face-swapped and sketch versions
                   const swappedItem = swappedAvatars.find(s => s.id === item.id) || null;
                   const sketchItem = sketchAvatars.find(s => s.id === item.id) || null;
@@ -555,7 +630,7 @@ export const Upload: React.FC = () => {
                             </div>
                             
                             {/* Avatar Image */}
-                            <div className="relative aspect-square overflow-hidden">
+                            <div className="relative aspect-[3/4] overflow-hidden">
                               <img
                                 src={avatarImage}
                                 alt={`${item.name} avatar`}
@@ -570,7 +645,7 @@ export const Upload: React.FC = () => {
                             </div>
                             
                             {/* Face-Swapped Image */}
-                            <div className="relative aspect-square overflow-hidden">
+                            <div className="relative aspect-[3/4] overflow-hidden">
                               {swappedImage ? (
                                 <>
                                   <img
@@ -600,7 +675,7 @@ export const Upload: React.FC = () => {
                             </div>
                             
                             {/* Sketch Image */}
-                            <div className="relative aspect-square overflow-hidden">
+                            <div className="relative aspect-[3/4] overflow-hidden">
                               {sketchImage ? (
                                 <>
                                   <img

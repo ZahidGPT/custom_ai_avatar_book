@@ -41,7 +41,11 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T>
           headerSeconds = h ? parseInt(h, 10) : 0
         } catch (_) {}
 
-        const backoffMs = Math.max(retryAfterSeconds, headerSeconds) * 1000 || (1000 * Math.pow(2, attempt - 1))
+        // Use the retry-after value from API, or exponential backoff with longer delays
+        const baseDelay = Math.max(retryAfterSeconds, headerSeconds) * 1000
+        const exponentialDelay = 2000 * Math.pow(2, attempt - 1) // Start with 2s, then 4s, 8s, 16s, 32s
+        const backoffMs = baseDelay || exponentialDelay
+        
         console.warn(`Rate limited (429). Retrying in ${backoffMs}ms (attempt ${attempt}/${maxRetries})`)
         await sleep(backoffMs)
       } else {
@@ -159,7 +163,12 @@ serve(async (req) => {
     }
 
     console.log(`🎨 QUEUE SYSTEM [${requestId}]: Starting sketch generation queue for ${swappedAvatars.length} images`)
-    console.log(`🎨 QUEUE SYSTEM [${requestId}]: Will process sketches sequentially with 3-second delays`)
+    console.log(`🎨 QUEUE SYSTEM [${requestId}]: Will process sketches sequentially with 5-second delays`)
+
+    // Add initial delay to ensure we're not hitting rate limits from previous requests
+    console.log(`⏳ QUEUE SYSTEM [${requestId}]: Initial 3-second delay before starting...`)
+    await sleep(3000)
+    console.log(`✅ QUEUE SYSTEM [${requestId}]: Initial delay completed, starting sketch processing`)
 
     // Process sketches one by one in a queue
     const sketchResults: any[] = []
@@ -171,10 +180,10 @@ serve(async (req) => {
       const result = await processSketchGeneration(item)
       sketchResults.push(result)
       
-      // Add a small delay between requests to be gentle with the API
+      // Add a longer delay between requests to be more gentle with the API
       if (i < swappedAvatars.length - 1) {
-        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 3 seconds before processing next sketch...`)
-        await sleep(3000)
+        console.log(`⏳ QUEUE SYSTEM [${requestId}]: Waiting 5 seconds before processing next sketch...`)
+        await sleep(5000)
         console.log(`✅ QUEUE SYSTEM [${requestId}]: Delay completed, proceeding to next sketch`)
       }
     }
