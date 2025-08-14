@@ -90,7 +90,7 @@ serve(async (req) => {
             input: {
               prompt: dynamicPrompt,
               input_image: imageUrl,
-              aspect_ratio: "4:3",
+              aspect_ratio: "3:4",
               output_format: "jpg",
               guidance_scale: 3.5,
               num_inference_steps: 28,
