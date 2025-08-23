@@ -49,7 +49,7 @@ serve(async (req) => {
 
     // Fetch prompt templates from Supabase based on gender
     const { data: prompts, error: promptError } = await supabase
-      .from('custom_avatar_prompts')
+      .from('avatar_prompts')
       .select('*')
       .eq('gender', gender)
       .limit(10)
